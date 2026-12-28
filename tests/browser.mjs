@@ -353,6 +353,16 @@ async function run() {
   await guest.send('transfer', { id: member.host })
   await host.waitFor('host returned', (s) => s.host === s.id)
   await guest.waitFor('guest role restored', (s) => s.host === member.host && s.id !== s.host)
+  const remember = guest.popup.locator('#keepMarks')
+  assert.equal(await remember.isChecked(), false)
+  await guest.popup.locator('#settings').click()
+  await guest.popup.locator('#playbackGroup > summary').click()
+  await remember.check()
+  await guest.popup.locator('#settings').click()
+  await guest.popup.locator('#tools > summary').click()
+  await guest.popup.locator('#mark').click()
+  await guest.popup.waitForFunction(() => !!localStorage.getItem('savedMoments'))
+  const point = (await guest.send('state')).marks[0]
   await guest.send('leave')
   await host.waitFor('guest departure', (s) => s.members.length === 1)
   await host.send('settings', { locked: false, hostOnly: false, wait: false })
@@ -363,6 +373,12 @@ async function run() {
   assert.ok(shortcut.until > Date.now())
   await guest.send('rejoin', { invite: 'untrusted' })
   await guest.waitFor('readmission', (s) => s.connected && s.media?.url === url)
+  await guest.waitFor('restored saved moment', (s) => s.marks.includes(point))
+  await guest.popup.locator('#settings').click()
+  await remember.uncheck()
+  assert.equal(await guest.popup.evaluate(() => localStorage.getItem('savedMoments')), null)
+  await guest.popup.locator('#settings').click()
+  await second.bringToFront()
   const returned = await guest.send('state')
   assert.equal(returned.invite, invite)
   assert.equal(returned.following, false)
@@ -421,6 +437,16 @@ async function run() {
   await guest.waitFor('broken video', (s) =>
     s.members.some((m) => m.id === s.id && m.status === 'Video unavailable'),
   )
+  const beforeRetry = await guest.send('state')
+  await Promise.all([next.waitForEvent('load'), guest.popup.locator('#retryVideo').click()])
+  await guest.waitFor(
+    'playback recovered',
+    (s) =>
+      s.connected &&
+      s.id === beforeRetry.id &&
+      s.members.some((m) => m.id === s.id && ['In sync', 'Click to join playback'].includes(m.status)),
+  )
+  console.log('Passed bookmark recovery and video retry')
   console.log('Passed room controls, chat, timing, saved moments, autoplay recovery and player errors')
   await host.send('end')
 }

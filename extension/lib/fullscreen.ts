@@ -3,9 +3,12 @@ type Message = State['chat'][number]
 const labels = {
   en: ['Chat', 'Write a message', 'Send', 'Close'],
   ar: ['الدردشة', 'اكتب رسالة', 'إرسال', 'إغلاق'],
+  fr: ['Discussion', 'Écrire un message', 'Envoyer', 'Fermer'],
+  de: ['Chat', 'Nachricht schreiben', 'Senden', 'Schließen'],
   es: ['Chat', 'Escribe un mensaje', 'Enviar', 'Cerrar'],
 } as const
 export class FullscreenChat {
+  private timeout?: ReturnType<typeof setTimeout>
   private panel?: HTMLElement
   private log?: HTMLElement
   private recent: Message[] = []
@@ -23,8 +26,18 @@ export class FullscreenChat {
     if (!this.enabled) return
     this.recent.push(message)
     if (this.recent.length > 8) this.recent.shift()
-    this.append(message)
+    if (!this.panel && !message.own) this.show()
+    else this.append(message)
+    if (this.panel) this.dismissLater()
   }
+  private dismissLater = () => {
+    clearTimeout(this.timeout)
+    this.timeout = setTimeout(() => {
+      const panel = this.panel
+      if (panel && !panel.matches(':hover,:focus-within') && !this.draft?.value) this.mount()
+    }, 7000)
+  }
+  private draft?: HTMLInputElement
   private append(message: Message) {
     const log = this.log
     if (!log) return
@@ -40,19 +53,22 @@ export class FullscreenChat {
     if (nearEnd) log.scrollTop = log.scrollHeight
   }
   mount = () => {
+    clearTimeout(this.timeout)
+    this.draft = undefined
     this.panel?.remove()
     this.panel = this.log = undefined
+  }
+  private show() {
     const target = document.fullscreenElement
     if (!target || !this.enabled || target instanceof HTMLVideoElement) return
-    const [chat, placeholder, send, close] =
-      this.locale === 'ar' ? labels.ar : this.locale === 'es' ? labels.es : labels.en
+    const [chat, placeholder, send, close] = labels[this.locale as keyof typeof labels] ?? labels.en
     const panel = (this.panel = document.createElement('div'))
     panel.style.cssText = 'all:initial;position:fixed;top:5%;right:3%;z-index:2147483647'
     const root = panel.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
       section{width:min(284px,80vw);font:14px/1.45 system-ui;background:#121214eb;color:white;padding:14px;border:1px solid #ffffff26;border-radius:16px;box-shadow:0 8px 30px #0002}
-      section:has(article[hidden]){width:auto;padding:5px}
+      @media(prefers-reduced-motion:no-preference){section{animation:appear .15s ease-out}@keyframes appear{from{opacity:0;transform:translateY(-5px)}}}
       div{overflow-wrap:anywhere;margin:9px 0}
       article{overflow:auto;max-height:30vh}
       bdi:first-child{display:block;font-weight:600;font-size:12px;color:#bdbdc3}
@@ -61,7 +77,7 @@ export class FullscreenChat {
       button{background:white;color:#111;cursor:pointer;font-weight:600}
       section>button{display:flex;justify-content:space-between;align-items:center;width:100%;background:transparent;color:white;padding:3px}
       section>button:after{content:'−';font-size:18px;margin-inline-start:10px}
-      section>button[aria-expanded=false]:after{content:'+'}
+
       input{min-width:0;flex:1;background:#ffffff18;color:white}
       input::placeholder{color:#bbb}
     `
@@ -75,6 +91,9 @@ export class FullscreenChat {
     log.setAttribute('role', 'log')
     const form = document.createElement('form')
     const input = document.createElement('input')
+    this.draft = input
+    box.onmouseleave = this.dismissLater
+    box.addEventListener('focusout', this.dismissLater)
     input.maxLength = 500
     input.placeholder = placeholder
     input.autocomplete = 'off'
@@ -90,13 +109,7 @@ export class FullscreenChat {
       this.send(input.value)
       input.value = ''
     }
-    toggle.onclick = () => {
-      form.hidden = log.hidden = !log.hidden
-      form.style.display = log.hidden ? 'none' : 'flex'
-      toggle.setAttribute('aria-expanded', String(!log.hidden))
-      toggle.title = log.hidden ? chat : close
-      if (!log.hidden) log.scrollTop = log.scrollHeight
-    }
+    toggle.onclick = this.mount
     box.append(toggle, log, form)
     root.append(style, box)
     target.append(panel)

@@ -1,3 +1,4 @@
+import { signals } from '../../shared/indicators'
 import type { RoomUpdate } from '../lib/types'
 import { episode } from '../lib/episodes'
 import { browser } from 'wxt/browser'
@@ -66,6 +67,10 @@ type Action = {
   fullscreenChat: boolean
   subtitles: string
   locale: string
+  approval: boolean
+  handoff: boolean
+  accept: boolean
+  points: number[]
   action: string
   event: string
   name: string
@@ -98,7 +103,7 @@ export default defineBackground(() => {
   let lastBadge: string | undefined
   function badge(count = state.unread) {
     state.unread = count
-    const pending = state.candidate || (state.episode && !state.following)
+    const pending = state.requests?.length || state.candidate || (state.episode && !state.following)
     const text = count ? (count > 99 ? '99+' : String(count)) : pending ? '▶' : ''
     if (text === lastBadge) return
     lastBadge = text
@@ -234,7 +239,7 @@ export default defineBackground(() => {
     const me = state.members.find((m) => m.id === state.id)
     if (!me) return
     me.name = state.name
-    me.status = state.following ? status : 'Different video'
+    me.status = state.away ? 'Away' : state.following ? status : 'Different video'
     me.ready = state.ready
     me.suggestion = state.suggestion
     link?.publish('status', {
@@ -258,15 +263,29 @@ export default defineBackground(() => {
         if (old && !room.members.includes(offline))
           members.push({ ...old, status: 'Disconnected', ready: false })
       }
-    Object.assign(state, { host, locked, hostOnly, wait, members })
+    if (host !== state.id) {
+      state.requests = []
+      badge()
+    }
+    delete state.waitingCode
+    Object.assign(state, {
+      host,
+      locked,
+      hostOnly,
+      wait,
+      members,
+      approval: !!room.approval,
+      handoff: room.handoff !== false,
+      revoked: !!room.revoked,
+    })
     checkWait()
     push()
   }
-  function chat(name: string, text: string, own = true) {
+  function chat(name: string, text: string, own = true, reaction = false) {
     const message = { id: (state.chat.at(-1)?.id ?? 0) + 1, name, text, at: Date.now(), own }
     if (state.chat.length >= 100) state.chat.shift()
     state.chat.push(message)
-    if (state.fullscreenChat) void player('chat', { message })
+    if (state.fullscreenChat && !reaction) void player('chat', { message })
     if (!own) badge(state.unread + 1)
     push({ memberId: state.id, message, unread: state.unread })
   }
@@ -335,7 +354,7 @@ export default defineBackground(() => {
         typeof v.name !== 'string' ||
         v.name.length > 24 ||
         typeof v.status !== 'string' ||
-        v.status.length > 48
+        !Object.hasOwn(signals, v.status)
       )
         return
       member.name = v.name
@@ -346,7 +365,7 @@ export default defineBackground(() => {
     } else if (member && typeof value === 'string' && value.length <= 500) {
       if (kind === 'chat') chat(member.name, value, false)
       if (kind === 'reaction' && !state.muted && reactions.includes(value)) {
-        chat(member.name, value, false)
+        chat(member.name, value, false, true)
         overlay(value)
       }
     }
@@ -392,6 +411,15 @@ export default defineBackground(() => {
     state.connecting = true
     link = new Connection(origin, credentials, {
       summary,
+      requests(ids) {
+        state.requests = ids
+        badge()
+        push()
+      },
+      waiting(code) {
+        state.waitingCode = code
+        push()
+      },
       data(sender, kind, value, snapshot) {
         data(sender, kind, value, snapshot)
         if (kind === 'queue' || kind === 'status' || kind === 'media') push()
@@ -471,7 +499,7 @@ export default defineBackground(() => {
   function reaction(text: string) {
     if (!reactions.includes(text)) return
     link?.publish('reaction', text)
-    chat(state.name, text)
+    chat(state.name, text, true, true)
     overlay(text)
   }
   function choose(index: number, highlight: boolean) {
@@ -548,7 +576,45 @@ export default defineBackground(() => {
           if (target) await browser.windows.update(target.windowId, { focused: true })
         }
         return
+      case 'policy':
+        link?.send({ type: 'policy', approval: m.approval, handoff: m.handoff })
+        return
+      case 'decide':
+        link?.send({ type: 'decide', id: m.id, accept: m.accept })
+        return
+      case 'revoke':
+        link?.send({ type: 'revoke' })
+        return
+      case 'restoreMarks':
+        if (m.url === state.media?.url && Array.isArray(m.points))
+          state.marks = [
+            ...new Set([...state.marks, ...m.points.filter((n) => Number.isSafeInteger(n) && n >= 0)]),
+          ].slice(0, 10)
+        return
+      case 'retryVideo': {
+        if (tab === undefined || !state.following || !state.media) return
+        const id = tab,
+          room = link
+        const current = await browser.tabs.get(id)
+        if (
+          room !== link ||
+          id !== tab ||
+          !current.url ||
+          media(current.url, '').url !== state.media?.url
+        )
+          return
+        await browser.tabs.reload(id)
+        return
+      }
+      case 'away':
+        state.away = !state.away
+        state.ready = false
+        report()
+        void save()
+        if (!state.away) resync()
+        return
       case 'ready':
+        state.away = false
         state.ready = !state.ready
         report()
         void save()
@@ -598,7 +664,7 @@ export default defineBackground(() => {
         connect(!state.id && state.following)
         return
       case 'leave':
-        if (state.connected && !isHost() && credentials && state.media) {
+        if (!state.revoked && state.connected && !isHost() && credentials && state.media) {
           recent = {
             name: state.name,
             invite: state.invite,
@@ -634,7 +700,7 @@ export default defineBackground(() => {
           !['default', 'off', 'en', 'ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'].includes(
             m.subtitles,
           ) ||
-          !['en', 'ar', 'es'].includes(m.locale)
+          !['en', 'ar', 'es', 'de', 'fr'].includes(m.locale)
         )
           return
         if (
@@ -773,7 +839,7 @@ export default defineBackground(() => {
     if (id !== frame) return
     switch (m.event) {
       case 'play':
-        if (!validPlay(m.play)) return
+        if (state.away || !validPlay(m.play)) return
         awaitingSample = false
         if (state.hostOnly && !isHost()) return apply(true)
         anchor = {
@@ -878,8 +944,9 @@ export default defineBackground(() => {
         .then(() => ui(m))
         .catch(fail)
         .then(() => {
+          if (m.action === 'highlight') return null
           if (m.action === 'read') return { unread: state.unread }
-          if (!['state', 'diagnostics', 'highlight', 'chat', 'reaction'].includes(m.action)) push()
+          if (!['state', 'diagnostics', 'chat', 'reaction'].includes(m.action)) push()
           return state
         })
     }

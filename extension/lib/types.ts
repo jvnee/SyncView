@@ -2,6 +2,12 @@ export type Media = { url: string; title: string }
 export type Play = { time: number; paused: boolean; rate: number; at: number }
 export type Member = { id: string; name: string; status: string; ready?: boolean; suggestion?: Media }
 export interface State {
+  approval?: boolean
+  handoff?: boolean
+  revoked?: boolean
+  away?: boolean
+  requests?: string[]
+  waitingCode?: string
   recent?: { site: string; until: number }
   fullscreenChat: boolean
   subtitles: string

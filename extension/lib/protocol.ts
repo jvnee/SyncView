@@ -1,69 +1,153 @@
 const utf8 = new TextEncoder()
-const {subtle} = crypto
-const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '')
-const decode = (s: string) => Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
-export const random = (size=32) => encode(crypto.getRandomValues(new Uint8Array(size)))
+const { subtle } = crypto
+const encode = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+const decode = (s: string) =>
+  Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
+export const random = (size = 32) => encode(crypto.getRandomValues(new Uint8Array(size)))
 
 export function parseInvite(input: string, origin: string) {
   const url = new URL(input.trim())
-  if (url.origin !== origin || url.username || url.password || url.search ||
-      !/^\/j\/[\w-]{22}$/.test(url.pathname) || !/^#[\w-]{43}$/.test(url.hash))
+  if (
+    url.origin !== origin ||
+    url.username ||
+    url.password ||
+    url.search ||
+    !/^\/j\/[\w-]{22}$/.test(url.pathname) ||
+    !/^#[\w-]{43}$/.test(url.hash)
+  )
     throw Error('Check the full invite link.')
-  return {room:url.pathname.slice(3), secret:url.hash.slice(1)}
+  return { room: url.pathname.slice(3), secret: url.hash.slice(1) }
 }
 
-export async function derive(room:string, secret:string, password:string) {
-  const salt = password ? await subtle.deriveBits({
-    name:'PBKDF2',hash:'SHA-256',salt:decode(room),iterations:600000
-  }, await subtle.importKey('raw',utf8.encode(password.normalize('NFC')),'PBKDF2',false,['deriveBits']),256)
+export async function derive(room: string, secret: string, password: string) {
+  const salt = password
+    ? await subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          hash: 'SHA-256',
+          salt: decode(room),
+          iterations: 600000,
+        },
+        await subtle.importKey('raw', utf8.encode(password.normalize('NFC')), 'PBKDF2', false, [
+          'deriveBits',
+        ]),
+        256,
+      )
     : new ArrayBuffer(32)
-  const root = await subtle.importKey('raw',decode(secret),'HKDF',false,['deriveBits'])
-  async function expand(label:string) {
-    const info=utf8.encode('syncview/v1/'+label+'/'+room)
-    return encode(new Uint8Array(await subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info},root,256)))
+  const root = await subtle.importKey('raw', decode(secret), 'HKDF', false, ['deriveBits'])
+  async function expand(label: string) {
+    const info = utf8.encode('syncview/v1/' + label + '/' + room)
+    return encode(
+      new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, root, 256)),
+    )
   }
-  return {auth:await expand('auth'),key:await expand('content')}
+  return { auth: await expand('auth'), key: await expand('content') }
 }
 
-export const kinds = ['media','play','queue','chat','reaction','status'] as const
-export type Kind = typeof kinds[number]
-export type Packet = {type:'data';sender:string;seq:number;kind:Kind;iv:string;cipher:string}
-
-async function senderKey(key:string, sender:string) {
-  const root = await subtle.importKey('raw',decode(key),'HKDF',false,['deriveKey'])
-  return subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:utf8.encode(sender),info:utf8.encode('syncview/v1/sender')},
-    root,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+export const kinds = ['media', 'play', 'queue', 'chat', 'reaction', 'status'] as const
+export type Kind = (typeof kinds)[number]
+export type Packet = {
+  type: 'data'
+  sender: string
+  seq: number
+  kind: Kind
+  iv: string
+  cipher: string
 }
 
-function params(room:string,{sender,seq,kind,iv}:Omit<Packet,'cipher'|'type'>) {
-  return {name:'AES-GCM',iv:decode(iv),additionalData:utf8.encode(JSON.stringify([1,room,sender,kind,seq]))}
+type Keys = (sender: string) => Promise<CryptoKey>
+
+// Each connection owns its keys. Bound memory even as members come and go.
+export function senderKeys(secret: string): Keys {
+  const keys = new Map<string, CryptoKey>()
+  return async (sender) => {
+    const hit = keys.get(sender)
+    if (hit) return hit
+    const key = await senderKey(secret, sender)
+    if (keys.size >= 12) keys.delete(keys.keys().next().value!)
+    keys.set(sender, key)
+    return key
+  }
 }
 
-export async function seal(key:string,room:string,sender:string,seq:number,kind:Kind,value:unknown):Promise<Packet> {
-  const header = {sender,seq,kind,iv:random(12)}
+async function senderKey(key: string | Keys, sender: string) {
+  if (typeof key === 'function') return key(sender)
+  const root = await subtle.importKey('raw', decode(key), 'HKDF', false, ['deriveKey'])
+  return subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: utf8.encode(sender),
+      info: utf8.encode('syncview/v1/sender'),
+    },
+    root,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+function params(room: string, { sender, seq, kind, iv }: Omit<Packet, 'cipher' | 'type'>) {
+  return {
+    name: 'AES-GCM',
+    iv: decode(iv),
+    additionalData: utf8.encode(JSON.stringify([1, room, sender, kind, seq])),
+  }
+}
+
+export async function seal(
+  key: string | Keys,
+  room: string,
+  sender: string,
+  seq: number,
+  kind: Kind,
+  value: unknown,
+): Promise<Packet> {
+  const header = { sender, seq, kind, iv: random(12) }
   const payload = utf8.encode(JSON.stringify(value))
   if (payload.length > 11500) throw Error('This message is too large.')
-  const cipher = await subtle.encrypt(params(room,header),await senderKey(key,sender),payload)
-  return {type:'data',...header,cipher:encode(new Uint8Array(cipher))}
+  const cipher = await subtle.encrypt(params(room, header), await senderKey(key, sender), payload)
+  return { type: 'data', ...header, cipher: encode(new Uint8Array(cipher)) }
 }
 
-export async function open(key:string,room:string,p:Packet) {
-  if (!kinds.includes(p.kind) || p.type!=='data' || !Number.isSafeInteger(p.seq) || p.seq<1 ||
-      !/^[\w-]{1,64}$/.test(p.sender) || !/^[\w-]{16}$/.test(p.iv) ||
-      typeof p.cipher!=='string' || p.cipher.length>16000) throw Error('Invalid message')
-  const bytes = await subtle.decrypt(params(room,p),await senderKey(key,p.sender),decode(p.cipher))
-  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+export async function open(key: string | Keys, room: string, p: Packet) {
+  if (
+    !kinds.includes(p.kind) ||
+    p.type !== 'data' ||
+    !Number.isSafeInteger(p.seq) ||
+    p.seq < 1 ||
+    !/^[\w-]{1,64}$/.test(p.sender) ||
+    !/^[\w-]{16}$/.test(p.iv) ||
+    typeof p.cipher !== 'string' ||
+    p.cipher.length > 16000
+  )
+    throw Error('Invalid message')
+  const bytes = await subtle.decrypt(params(room, p), await senderKey(key, p.sender), decode(p.cipher))
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
 }
 
-export function media(input:string, title:string) {
+export function media(input: string, title: string) {
   const url = new URL(input)
-  const host = url.hostname.replace(/\.$/,'')
-  if (typeof input!=='string' || input.length>2048 || url.protocol!=='https:' || url.username || url.password ||
-    url.port || !host.includes('.') || /(^|\.)localhost$|\.local$|\.internal$|^\d+\.\d+\.\d+\.\d+$|:/.test(host))
+  const host = url.hostname.replace(/\.$/, '')
+  if (
+    typeof input !== 'string' ||
+    input.length > 2048 ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !host.includes('.') ||
+    /(^|\.)localhost$|\.local$|\.internal$|^\d+\.\d+\.\d+\.\d+$|:/.test(host)
+  )
     throw Error('Choose a public HTTPS video page.')
-  url.hash=''
+  url.hash = ''
   if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) {
-    for (const k of [...url.searchParams.keys()]) if (!['v','list','index'].includes(k)) url.searchParams.delete(k)
+    for (const k of [...url.searchParams.keys()])
+      if (!['v', 'list', 'index'].includes(k)) url.searchParams.delete(k)
   }
-  return {url:url.href,title:typeof title==='string' ? title.slice(0,150) : host}
+  return { url: url.href, title: typeof title === 'string' ? title.slice(0, 150) : host }
 }

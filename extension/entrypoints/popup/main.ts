@@ -1,3 +1,4 @@
+import { savedMoments, saveMoments, clearMoments } from './bookmarks'
 import type { RoomUpdate } from '../../lib/types'
 import { messageList } from './messages'
 import { indicator } from './status'
@@ -60,6 +61,15 @@ function labelSite(id: string, url: string, text: string) {
   if (url) label.prepend(siteIcon(url))
 }
 translatePage()
+for (const id of ['indicators', 'privacy'])
+  el(id).setAttribute('href', browser.runtime.getManifest().homepage_url + id)
+field('keepMarks').checked = localStorage.getItem('keepMarks') === 'true'
+field('keepMarks').onchange = () => {
+  const enabled = field('keepMarks').checked
+  localStorage.setItem('keepMarks', String(enabled))
+  if (!enabled) clearMoments()
+  else if (state.media) void saveMoments(state.media.url, state.marks)
+}
 const messages = messageList(el('messages'), locale, t('You'), t('No messages yet.'))
 function showMessages() {
   if (!options && !el('chat').hidden && state?.invite) messages.render(state.chat)
@@ -119,6 +129,8 @@ async function send(action: string, data: Record<string, unknown> = {}) {
     const next: State = await browser.runtime.sendMessage({ type: 'ui', action, ...data })
     if (current !== version) return false
     render(next)
+    if ((action === 'mark' || action === 'forget') && next.media && field('keepMarks').checked)
+      await saveMoments(next.media.url, next.marks)
     return !next.error
   } catch {
     set('error', 'Could not reach SyncView. Close the popup and try again.')
@@ -188,6 +200,20 @@ function list(id: string, data: unknown, build: () => HTMLElement[]) {
   container.replaceChildren(...nodes)
 }
 
+const hint: Record<string, string> = {
+  Connecting: 'Joining the room',
+  Loading: 'Opening the video',
+  'Click to join playback': 'Press Play on the video',
+  Buffering: 'Waiting for video data',
+  'Falling behind': 'Catching up with the room',
+  Away: 'Still in the room',
+  'No video found': 'Choose a player',
+  'Video unavailable': 'Retry playback',
+  'Different video': 'Choose Watch',
+  Disconnected: 'Trying to reconnect',
+  'In an ad': 'Waiting for the ad to end',
+  'In sync': 'Following the room',
+}
 function render(next: State) {
   if (!state) field('name').value = next.name || 'Guest'
   const changedRoom = state?.invite !== next.invite
@@ -209,6 +235,17 @@ function render(next: State) {
     ;(el('protection') as HTMLDetailsElement).open = true
     field('password').value = ''
   }
+  if (
+    next.media &&
+    (changedRoom || next.media.url !== state?.media?.url) &&
+    field('keepMarks').checked
+  ) {
+    const url = next.media.url
+    void savedMoments(url).then((points) => {
+      if (points.length && field('keepMarks').checked && url === state.media?.url)
+        void browser.runtime.sendMessage({ type: 'ui', action: 'restoreMarks', url, points })
+    })
+  }
   state = next
   if (changedRoom) personal()
   screens()
@@ -216,7 +253,29 @@ function render(next: State) {
   const active = !!state.invite
   set('error', state.error || (active && !state.connected ? 'Connecting…' : ''))
   el('retry').hidden = !active || state.connected || state.connecting
+  for (const el of document.querySelectorAll<HTMLElement>('.room-only')) el.hidden = !active
   el('personal').hidden = !active
+  if (state.waitingCode) set('error', t('Waiting for host approval') + ' · ' + state.waitingCode)
+  field('approval').checked = !!state.approval
+  field('handoff').checked = state.handoff !== false
+  field('locked').disabled = field('approval').disabled = !!state.revoked
+  el('revoke').hidden = !!state.revoked
+  el('copy').hidden = !!state.revoked || !state.connected
+  set('away', state.away ? 'I’m back' : 'Step away')
+  el('away').hidden = !state.connected
+  list('requests', [host, state.requests], () =>
+    host
+      ? (state.requests ?? []).map((id) => {
+          const row = tag('div', '', 'row')
+          row.append(
+            tag('bdi', t('Guest code') + ' · ' + id.slice(0, 8)),
+            control('Admit', () => send('decide', { id, accept: true })),
+            control('Deny', () => send('decide', { id, accept: false })),
+          )
+          return row
+        })
+      : [],
+  )
   el('host').hidden = !active || !host
   for (const key of ['overlay', 'auto', 'locked', 'wait', 'hostOnly'] as const)
     field(key).checked = state[key]
@@ -348,12 +407,21 @@ function render(next: State) {
           row.append(transfer)
         }
         const status = !state.connected ? 'Disconnected' : member.status
-        row.append(indicator(status, (member.ready ? t('Ready') + ' · ' : '') + t(status)))
+        row.append(
+          indicator(
+            status,
+            (member.ready ? t('Ready') + ' · ' : '') +
+              t(status) +
+              (Object.hasOwn(hint, status) ? ' · ' + t(hint[status]!) : ''),
+          ),
+        )
         return row
       }),
   )
   el('picker').hidden = !state.following
   const status = state.members.find((m) => m.id === state.id)?.status
+  el('retryVideo').hidden =
+    !state.following || !['Video unavailable', 'No video found'].includes(status ?? '')
   el('missing').hidden =
     !state.following || (status !== 'No video found' && status !== 'Video unavailable')
   set(
@@ -436,6 +504,18 @@ el('welcome').onsubmit = async (event) => {
 }
 el('copy').onclick = copy
 el('useTab').onclick = () => send('useTab')
+el('away').onclick = () => send('away')
+el('retryVideo').onclick = () => send('retryVideo')
+for (const key of ['approval', 'handoff'])
+  field(key).onchange = () =>
+    send('policy', { approval: field('approval').checked, handoff: field('handoff').checked })
+el('revoke').onclick = () =>
+  confirmAction(
+    'Revoke invite?',
+    'Revoke invite',
+    () => send('revoke'),
+    'Current viewers stay. Nobody new can join this room, even with the password.',
+  )
 el('retry').onclick = () => send('retry')
 el('continue').onclick = () => send('continue')
 el('resync').onclick = async () => {

@@ -10,7 +10,7 @@ async function connect(t, room, auth, type = 'join', token = key()) {
   t.after(() => socket.close())
   const inbox = []
   let receive
-  socket.onmessage = event => {
+  socket.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (receive) {
       const resolve = receive
@@ -22,16 +22,20 @@ async function connect(t, room, auth, type = 'join', token = key()) {
     socket.onerror = () => reject(new Error('Start the local Worker before running integration tests'))
     socket.onopen = resolve
   })
-  const send = message => socket.send(JSON.stringify(message))
+  const send = (message) => socket.send(JSON.stringify(message))
   send({ type, auth, token })
   return {
     send,
     close: () => socket.close(),
     async next(expected) {
-      const message = inbox.shift() ?? await new Promise(resolve => { receive = resolve })
+      const message =
+        inbox.shift() ??
+        (await new Promise((resolve) => {
+          receive = resolve
+        }))
       assert.equal(message.type, expected, JSON.stringify(message))
       return message
-    }
+    },
   }
 }
 
@@ -44,8 +48,10 @@ test('invite is script-free and private', async () => {
   assert.equal((await fetch(origin + '/privacy')).status, 200)
 })
 
-test('room admission, permissions, snapshot, reconnect and closure', { timeout: 12000 }, async t => {
-  const room = key(16), auth = key(), token = key()
+test('room admission, permissions, snapshot, reconnect and closure', { timeout: 12000 }, async (t) => {
+  const room = key(16),
+    auth = key(),
+    token = key()
   const host = await connect(t, room, auth, 'create')
   const { id } = await host.next('welcome')
   await (await connect(t, room, key())).next('error')
@@ -67,12 +73,12 @@ test('room admission, permissions, snapshot, reconnect and closure', { timeout: 
   await guest.next('error')
   host.send(frame)
   assert.deepEqual(await guest.next('data'), frame)
-  guest.send({type:'resync'})
+  guest.send({ type: 'resync' })
   assert.deepEqual((await guest.next('position')).packet, frame)
   host.send(frame)
   await host.next('error')
   guest.close()
-  assert.deepEqual((await host.next('room')).offline,[member.id])
+  assert.deepEqual((await host.next('room')).offline, [member.id])
   const back = await connect(t, room, auth, 'join', token)
   const welcome = await back.next('welcome')
   assert.equal(welcome.id, member.id)
@@ -88,12 +94,15 @@ test('room admission, permissions, snapshot, reconnect and closure', { timeout: 
   await (await connect(t, room, auth)).next('error')
 })
 
-test('episode changes clear playback while chat stays ephemeral', {timeout: 12000}, async t => {
-  const room = key(16), auth = key(), token = key()
+test('episode changes clear playback while chat stays ephemeral', { timeout: 12000 }, async (t) => {
+  const room = key(16),
+    auth = key(),
+    token = key()
   const host = await connect(t, room, auth, 'create', token)
   const { id } = await host.next('welcome')
   const packet = (kind, seq) => ({ type: 'data', sender: id, kind, seq, iv: key(12), cipher: key() })
-  const media = packet('media', 3), queue = packet('queue', 4)
+  const media = packet('media', 3),
+    queue = packet('queue', 4)
   host.send(packet('chat', 1))
   host.send(packet('play', 2))
   host.send(media)
@@ -113,4 +122,44 @@ test('episode changes clear playback while chat stays ephemeral', {timeout: 1200
   back.send({ type: 'leave' })
   assert.equal((await guest.next('room')).host, welcome.id)
   guest.send({ type: 'end' })
+})
+
+test('indicator guide shows a unique symbol for every state without scripts', async () => {
+  const res = await fetch(origin + '/indicators')
+  assert.equal(res.status, 200)
+  const html = await res.text()
+  assert.doesNotMatch(html, /<script/i)
+  const paths = [...html.matchAll(/<li[^>]*><svg.*?<path transform="[^"]+" d="([^"]+)"/g)]
+  assert.equal(paths.length, 12)
+  assert.equal(new Set(paths.map((match) => match[1])).size, 12)
+})
+
+test('only the host can admit waiting guests and revoke new access', { timeout: 15000 }, async (t) => {
+  const room = key(16),
+    auth = key(),
+    token = key()
+  const host = await connect(t, room, auth, 'create')
+  await host.next('welcome')
+  host.send({ type: 'policy', approval: true, handoff: false })
+  assert.equal((await host.next('room')).handoff, false)
+  await host.next('requests')
+  const guest = await connect(t, room, auth, 'join', token)
+  const { id } = await guest.next('waiting')
+  assert.deepEqual((await host.next('requests')).ids, [id])
+  host.send({ type: 'decide', id, accept: true })
+  assert.equal((await guest.next('welcome')).id, id)
+  await host.next('room')
+  await host.next('requests')
+  const stranger = await connect(t, room, auth)
+  const pending = await stranger.next('waiting')
+  await host.next('requests')
+  guest.send({ type: 'decide', id: pending.id, accept: true })
+  await guest.next('error')
+  host.send({ type: 'decide', id: pending.id, accept: false })
+  await stranger.next('error')
+  await host.next('requests')
+  host.send({ type: 'revoke' })
+  assert.equal((await guest.next('room')).revoked, true)
+  await (await connect(t, room, auth)).next('error')
+  assert.equal((await (await connect(t, room, auth, 'join', token)).next('welcome')).id, id)
 })

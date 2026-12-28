@@ -1,3 +1,4 @@
+import { guide, guideStyle } from './guide'
 import { DurableObject } from 'cloudflare:workers'
 
 interface Env {
@@ -6,19 +7,21 @@ interface Env {
   ADMISSION: RateLimit
 }
 
-function page(privacy: boolean) {
-  const title = privacy ? 'Your privacy' : 'Join a watch party'
-  const body = privacy
-    ? `
+function page(privacy: boolean, indicators = false) {
+  const title = indicators ? 'Connection indicators' : privacy ? 'Your privacy' : 'Join a watch party'
+  const body = indicators
+    ? guide
+    : privacy
+      ? `
     <p class="lead">Your browser encrypts what you share before it leaves your device. People in the room can read it. The SyncView server can’t.</p>
-    <aside><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><div><strong>Keep the invite private</strong><br>Anyone with the link and any required password can join an unlocked room. Share the password separately.</div></aside>
+    <aside><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><div><strong>Keep the invite private</strong><br>Anyone with the link and password can ask to join. Hosts can require approval or close the room to new guests. Share the password separately.</div></aside>
     <section><h2>What friends see</h2><p>Your name, status, messages and reactions, plus the video link, title, playback controls and queue. Each person streams directly from the video site.</p></section>
     <section><h2>What the server sees</h2><p>Room and member IDs, connection times, room settings, event types and message sizes. Cloudflare uses your IP address to route traffic and limit requests.</p></section>
     <section><h2>What stays on file</h2><p>The server keeps hashed access credentials and the latest encrypted video link, title, playback position and queue. It saves no chat history.</p></section>
     <section><h2>When rooms close</h2><p>Rooms expire after 24 hours or 10 minutes empty, whichever comes first. The host can end a room sooner.</p></section>
     <section><h2>Fullscreen chat</h2><p>This optional chat box appears inside the video page. The site could capture your keystrokes. Use the extension popup for private conversations on sites you don’t trust.</p></section>
-    <section><h2>On a shared browser</h2><p>When you leave as a guest, SyncView keeps a rejoin shortcut in this browser session for up to 10 minutes. Anyone using this profile can use it. Choose <strong>Forget</strong> to remove it.</p></section>`
-    : `<p class="lead">Open SyncView in your browser toolbar and choose Join room.</p>
+    <section><h2>Saved moments</h2><p>If you turn on “Keep saved moments”, this browser remembers timestamps for up to 30 videos. It uses a fingerprint of each link to find them again. Turn it off to clear them.</p></section><section><h2>On a shared browser</h2><p>When you leave as a guest, SyncView keeps a rejoin shortcut in this browser session for up to 10 minutes. Anyone using this profile can use it. Choose <strong>Forget</strong> to remove it.</p></section>`
+      : `<p class="lead">Open SyncView in your browser toolbar and choose Join room.</p>
     <section><h2>Missing the invite?</h2><p>Copy the full address from this tab and paste it into the extension. Keep the link private.</p></section>
     <section><h2>Need SyncView?</h2><p>Ask your host for the extension and install it in this browser.</p></section><a href="/privacy">Your privacy</a>`
   return new Response(
@@ -41,8 +44,8 @@ function page(privacy: boolean) {
     section+section{border-top:1px solid var(--line)}
     h2{font-size:16px;letter-spacing:-.025em;margin:0}
     @media(max-width:650px){section{display:block}h2{margin-bottom:6px}main{padding-top:22px}}
-    </style>
-    <main><header><svg width="34" height="26" viewBox="0 0 40 30"><path fill="currentColor" fill-rule="evenodd" d="M0 15Q20 -11 40 15Q20 41 0 15M16 8V22L27 15Z"/></svg>SyncView<span>No ads or analytics</span></header><h1>${title}</h1>${body}</main></html>`,
+    ${indicators ? guideStyle : ''}</style>
+    <main class="${indicators ? 'guide' : ''}"><header><svg width="34" height="26" viewBox="0 0 40 30"><path fill="currentColor" fill-rule="evenodd" d="M0 15Q20 -11 40 15Q20 41 0 15M16 8V22L27 15Z"/></svg>SyncView${indicators ? '<a href="/privacy">Privacy</a>' : privacy ? '<a style="margin-inline-start:auto;font-size:14px;letter-spacing:0" href="/indicators">Connection indicators</a>' : '<span>No ads or analytics</span>'}</header><h1>${title}</h1>${body}</main></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -60,6 +63,7 @@ export default {
   async fetch(request, env) {
     if (request.method !== 'GET') return new Response(null, { status: 405 })
     const path = new URL(request.url).pathname
+    if (path === '/indicators' || path === '/indicators/') return page(false, true)
     if (path === '/privacy' || path === '/') return page(true)
     if (/^\/j\/[\w-]{22}$/.test(path)) return page(false)
     const room = /^\/ws\/([\w-]{22})$/.exec(path)?.[1]
@@ -78,12 +82,22 @@ export default {
 } satisfies ExportedHandler<Env>
 
 type Message = Record<string, unknown>
-type Peer = { id?: string; seen: number; count: number; since: number; status?: Message }
+type Peer = {
+  pending?: { id: string; tokenHash: string; until: number }
+  id?: string
+  seen: number
+  count: number
+  since: number
+  status?: Message
+}
 type Session = { id: string; tokenHash: string; seq: number; until?: number }
 type State = {
   expires: number
   verifier: ArrayBuffer
   host: string
+  revoked?: boolean
+  approval?: boolean
+  handoff?: boolean
   locked: boolean
   hostOnly: boolean
   wait: boolean
@@ -139,9 +153,43 @@ export class Room extends DurableObject<Env> {
     const { host, locked, hostOnly, wait } = this.room
     const members = this.active().map((s) => peer(s).id)
     const offline = this.room.sessions.filter((session) => session.until).map((session) => session.id)
-    const summary = { host, locked, hostOnly, wait, members, offline }
+    const summary = {
+      host,
+      locked,
+      hostOnly,
+      wait,
+      members,
+      offline,
+      approval: !!this.room.approval,
+      revoked: !!this.room.revoked,
+      handoff: this.room.handoff !== false,
+    }
     this.broadcast({ type: 'room', ...summary }, except)
     return summary
+  }
+
+  private requests() {
+    const host = this.active().find((s) => peer(s).id === this.room?.host)
+    if (host)
+      send(host, {
+        type: 'requests',
+        ids: this.ctx.getWebSockets().flatMap((s) => {
+          const pending = peer(s).pending
+          return pending && pending.until > Date.now() && s.readyState === WebSocket.OPEN
+            ? [pending.id]
+            : []
+        }),
+      })
+  }
+
+  private rejectWaiting() {
+    for (const s of this.ctx.getWebSockets()) {
+      const p = peer(s)
+      if (!p.pending) continue
+      delete p.pending
+      s.serializeAttachment(p)
+      fail(s, 'Join request closed.', 4003)
+    }
   }
 
   private async enter(s: WebSocket, m: Message) {
@@ -174,10 +222,22 @@ export class Room extends DurableObject<Env> {
     if (!room || Date.now() >= room.expires) return fail(s, 'Room has ended.', 4004)
     if (!crypto.subtle.timingSafeEqual(room.verifier, verifier))
       return fail(s, 'Check your invite and password.', 4003)
+    this.admit(s, room, tokenHash, id, false)
+  }
+
+  private admit(s: WebSocket, room: State, tokenHash: string, id: string, approved: boolean) {
     let session = room.sessions.find((item) => item.tokenHash === tokenHash)
     if (!session) {
+      if (room.revoked) return fail(s, 'Invite revoked.', 4003)
       if (room.locked) return fail(s, 'Room is locked.', 4003)
       if (room.sessions.length >= maxMembers) return fail(s, 'Room is full.', 4003)
+      if (room.approval && !approved) {
+        const until = Date.now() + 90000
+        s.serializeAttachment({ ...peer(s), pending: { id, tokenHash, until } })
+        send(s, { type: 'waiting', id })
+        this.requests()
+        return
+      }
       session = { id, tokenHash, seq: 0 }
       room.sessions.push(session)
     }
@@ -185,6 +245,13 @@ export class Room extends DurableObject<Env> {
       if (peer(old).id === session.id) {
         old.serializeAttachment({ ...peer(old), id: undefined })
         old.close(4003, 'Reconnected elsewhere.')
+      }
+    }
+    if (room.emptySince && !room.sessions.some((item) => item.id === room.host && !item.until)) {
+      const owner = room.sessions.find((item) => item.id === room.host)
+      if (owner?.until && owner.until <= Date.now() && session.id !== room.host) {
+        if (room.handoff === false) return fail(s, 'Room has ended.', 4004)
+        room.host = session.id
       }
     }
     delete session.until
@@ -201,6 +268,7 @@ export class Room extends DurableObject<Env> {
       ...summary,
       snapshot: snapshot.filter(Boolean),
     })
+    if (room.approval && session.id === room.host) this.requests()
   }
 
   async webSocketMessage(s: WebSocket, raw: string | ArrayBuffer) {
@@ -221,6 +289,10 @@ export class Room extends DurableObject<Env> {
       return fail(s, 'Invalid JSON.', 4002)
     }
     if (!m || typeof m !== 'object' || Array.isArray(m)) return fail(s, 'Invalid message.', 4002)
+    if (p.pending) {
+      if (m.type === 'ping' && Number.isFinite(m.at)) return send(s, { type: 'pong', at: m.at, now })
+      return fail(s, 'Waiting for approval.', 4003)
+    }
     if (!p.id) return this.ctx.blockConcurrencyWhile(() => this.enter(s, m))
     const room = this.room
     const session = room?.sessions.find((item) => item.id === p.id)
@@ -263,6 +335,39 @@ export class Room extends DurableObject<Env> {
       return this.broadcast(m, s)
     }
     if (!host) return fail(s, 'Only the host can do that.')
+    if (
+      m.type === 'decide' &&
+      exact(m, 'type id accept') &&
+      typeof m.accept === 'boolean' &&
+      typeof m.id === 'string'
+    ) {
+      const guest = this.ctx.getWebSockets().find((sock) => peer(sock).pending?.id === m.id)
+      if (!guest || guest.readyState !== WebSocket.OPEN) return this.requests()
+      const pending = peer(guest).pending!
+      guest.serializeAttachment({ ...peer(guest), pending: undefined })
+      if (!m.accept || pending.until <= now) fail(guest, 'Join request declined.', 4003)
+      else this.admit(guest, room, pending.tokenHash, pending.id, true)
+      return this.requests()
+    }
+    if (m.type === 'revoke' && exact(m, 'type')) {
+      room.revoked = true
+      room.locked = true
+      this.rejectWaiting()
+      this.publish()
+      return this.requests()
+    }
+    if (
+      m.type === 'policy' &&
+      exact(m, 'type approval handoff') &&
+      typeof m.approval === 'boolean' &&
+      typeof m.handoff === 'boolean'
+    ) {
+      room.approval = m.approval
+      room.handoff = m.handoff
+      if (!room.approval) this.rejectWaiting()
+      this.publish()
+      return this.requests()
+    }
     if (m.type === 'end' && exact(m, 'type')) return this.end()
     if (
       m.type === 'transfer' &&
@@ -278,16 +383,23 @@ export class Room extends DurableObject<Env> {
       typeof m.hostOnly === 'boolean' &&
       typeof m.wait === 'boolean'
     ) {
-      room.locked = m.locked
+      room.locked = !!room.revoked || m.locked
+      if (room.locked) this.rejectWaiting()
       room.hostOnly = m.hostOnly
       room.wait = m.wait
     } else return fail(s, 'Invalid command.')
     this.publish()
+    if (room.approval) this.requests()
   }
 
   private depart(socket: WebSocket, explicit = false) {
     const room = this.room
     const p = peer(socket)
+    if (p.pending) {
+      socket.serializeAttachment({ ...p, pending: undefined })
+      this.requests()
+      return
+    }
     if (!p.id || !room) return
     socket.serializeAttachment({ ...p, id: undefined })
     const session = room.sessions.find((item) => item.id === p.id)
@@ -309,6 +421,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private end() {
+    this.rejectWaiting()
     this.room = undefined
     for (const key of ['room', 'media', 'play', 'queue']) this.kv.delete(key)
     for (const socket of this.active()) fail(socket, 'Room has ended.', 4004)
@@ -319,7 +432,7 @@ export class Room extends DurableObject<Env> {
     let next = now + 60_000
     for (const s of this.ctx.getWebSockets()) {
       const p = peer(s)
-      const deadline = p.seen + (p.id ? expiry : 15_000)
+      const deadline = p.pending?.until ?? p.seen + (p.id ? expiry : 15_000)
       if (deadline <= now) {
         this.depart(s)
         s.close(4008, 'Connection timed out.')
@@ -328,10 +441,19 @@ export class Room extends DurableObject<Env> {
     const room = this.room
     if (room && (now >= room.expires || (room.emptySince && now >= room.emptySince + expiry))) this.end()
     else if (room && !room.emptySince) {
+      if (
+        room.handoff === false &&
+        room.sessions.some((s) => s.id === room.host && s.until && s.until <= now)
+      )
+        return this.end()
       const previous = room.sessions.length
       room.sessions = room.sessions.filter((item) => !item.until || item.until > now)
-      if (!room.sessions.some((item) => item.id === room.host)) room.host = room.sessions[0]?.id
-      if (previous !== room.sessions.length) this.publish()
+      if (!room.sessions.some((item) => item.id === room.host))
+        room.host = this.active().map((s) => peer(s).id)[0] ?? room.sessions[0]?.id
+      if (previous !== room.sessions.length) {
+        this.publish()
+        if (room.approval) this.requests()
+      }
     }
     if (this.room) {
       next = Math.min(next, this.room.expires)

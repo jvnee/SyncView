@@ -1,8 +1,11 @@
-import { open, seal, type Kind, type Packet } from './protocol'
+import { open, seal, senderKeys, type Kind, type Packet } from './protocol'
 
 export type Credentials = { room: string; auth: string; key: string; token: string }
 export type Summary = {
   host: string
+  approval?: boolean
+  handoff?: boolean
+  revoked?: boolean
   offline?: string[]
   members: string[]
   locked: boolean
@@ -17,6 +20,8 @@ type Welcome = Summary & {
   now: number
 }
 type Incoming =
+  | { type: 'requests'; ids: string[] }
+  | { type: 'waiting'; id: string }
   | Welcome
   | (Summary & { type: 'room' })
   | Packet
@@ -24,6 +29,8 @@ type Incoming =
   | { type: 'error'; message: string }
   | { type: 'position'; packet: Packet | null }
 export interface Events {
+  requests: (ids: string[]) => void
+  waiting: (code: string) => void
   summary: (room: Summary, id?: string) => void
   data: (sender: string, kind: Kind, value: unknown, snapshot: boolean) => void
   ready: (created: boolean) => void
@@ -44,11 +51,14 @@ export class Connection {
     return Number.isFinite(this.rtt) ? this.rtt : undefined
   }
   offset = 0
+  private readonly keys: ReturnType<typeof senderKeys>
   constructor(
     private origin: string,
     private credentials: Credentials,
     private events: Events,
-  ) {}
+  ) {
+    this.keys = senderKeys(credentials.key)
+  }
 
   connect(create = false) {
     this.close()
@@ -68,6 +78,9 @@ export class Connection {
         .then(async () => {
           if (ws !== this.socket || typeof event.data !== 'string' || event.data.length > 150000) return
           const m: Incoming = JSON.parse(event.data)
+          if (m.type === 'requests' && Array.isArray(m.ids)) return this.events.requests(m.ids)
+          if (m.type === 'waiting' && typeof m.id === 'string')
+            return this.events.waiting(m.id.slice(0, 8))
           if (m.type === 'error') return this.events.error(m.message, false)
           if (m.type === 'pong') {
             const delay = Date.now() - m.at
@@ -129,10 +142,10 @@ export class Connection {
   }
 
   private async receive(ws: WebSocket, p: Packet, snapshot: boolean) {
-    const { room, key } = this.credentials
+    const { room } = this.credentials
     const last = this.history.get(p.sender) ?? 0
     if (!snapshot && p.seq <= last) return
-    const value = await open(key, room, p)
+    const value = await open(this.keys, room, p)
     if (ws !== this.socket) return
     this.history.set(p.sender, Math.max(last, p.seq))
     this.events.data(p.sender, p.kind, value, snapshot)
@@ -141,11 +154,11 @@ export class Connection {
   publish(kind: Kind, value: unknown) {
     const ws = this.socket
     if (ws?.readyState !== WebSocket.OPEN || !this.id) return
-    const { room, key } = this.credentials
+    const { room } = this.credentials
     this.pending = this.pending
       .then(async () => {
         if (ws !== this.socket) return
-        const packet = await seal(key, room, this.id, ++this.seq, kind, value)
+        const packet = await seal(this.keys, room, this.id, ++this.seq, kind, value)
         if (ws === this.socket) this.send(packet)
       })
       .catch(() => this.events.error('Could not send that update. Try a shorter message.', false))
