@@ -3,6 +3,11 @@ export type Play = { time: number; paused: boolean; rate: number; at: number }
 export type Member = { id: string; name: string; status: string; ready?: boolean; suggestion?: Media }
 export interface State {
   recent?: { site: string; until: number }
+  fullscreenChat: boolean
+  subtitles: string
+  locale: string
+  episode?: boolean
+  candidate?: Media
   unread: number
   diagnostics?: { latency?: number; drift?: number; buffered?: number }
   ready: boolean
@@ -24,10 +29,11 @@ export interface State {
   wait: boolean
   overlay: boolean
   auto: boolean
-  chat: { name: string; text: string; at: number; own: boolean }[]
+  chat: { id: number; name: string; text: string; at: number; own: boolean }[]
   queue: Media[]
   videos: string[]
   index: number
   following: boolean
   passwordSet: boolean
 }
+export type RoomUpdate = State | { memberId: string; unread: number; message?: State['chat'][number] }

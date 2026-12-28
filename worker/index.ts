@@ -16,6 +16,7 @@ function page(privacy: boolean) {
     <section><h2>What the server sees</h2><p>Room and member IDs, connection times, room settings, event types and message sizes. Cloudflare uses your IP address to route traffic and limit requests.</p></section>
     <section><h2>What stays on file</h2><p>The server keeps hashed access credentials and the latest encrypted video link, title, playback position and queue. It saves no chat history.</p></section>
     <section><h2>When rooms close</h2><p>Rooms expire after 24 hours or 10 minutes empty, whichever comes first. The host can end a room sooner.</p></section>
+    <section><h2>Fullscreen chat</h2><p>This optional chat box appears inside the video page. The site could capture your keystrokes. Use the extension popup for private conversations on sites you don’t trust.</p></section>
     <section><h2>On a shared browser</h2><p>When you leave as a guest, SyncView keeps a rejoin shortcut in this browser session for up to 10 minutes. Anyone using this profile can use it. Choose <strong>Forget</strong> to remove it.</p></section>`
     : `<p class="lead">Open SyncView in your browser toolbar and choose Join room.</p>
     <section><h2>Missing the invite?</h2><p>Copy the full address from this tab and paste it into the extension. Keep the link private.</p></section>
@@ -137,7 +138,8 @@ export class Room extends DurableObject<Env> {
     this.kv.put('room', this.room)
     const { host, locked, hostOnly, wait } = this.room
     const members = this.active().map((s) => peer(s).id)
-    const summary = { host, locked, hostOnly, wait, members }
+    const offline = this.room.sessions.filter((session) => session.until).map((session) => session.id)
+    const summary = { host, locked, hostOnly, wait, members, offline }
     this.broadcast({ type: 'room', ...summary }, except)
     return summary
   }

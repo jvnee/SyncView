@@ -54,7 +54,7 @@ header strong {
 header button,
 .toggle input,
 .end {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 [data-theme='dark'] .brand img {
   filter: invert(1);
@@ -233,7 +233,7 @@ nav [aria-pressed='true'] {
   unicode-bidi: plaintext;
 }
 #messages b {
-  margin-right: 8px;
+  margin-inline-end: 8px;
 }
 #error,
 #notice {
@@ -363,7 +363,7 @@ footer button {
   border: solid var(--muted);
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
-  margin-right: 6px;
+  margin-inline-end: 6px;
 }
 #people details[open] > summary:after {
   transform: rotate(225deg);
@@ -388,7 +388,7 @@ footer button {
   max-height: 78px;
 }
 #marks b {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 #adjust label {
   margin: 5px 0 0;
@@ -447,7 +447,7 @@ footer svg {
   background: #a41f22;
 }
 #unread {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   background: var(--ink);
   color: var(--paper);
   padding: 1px 6px;
@@ -463,7 +463,7 @@ footer svg {
   position: relative;
 }
 #messages .mine {
-  margin-left: auto;
+  margin-inline-start: auto;
   background: var(--ink);
   color: var(--paper);
   border-radius: 13px 13px 3px;
@@ -599,7 +599,7 @@ footer svg {
   width: 16px;
   height: 16px;
   overflow: hidden;
-  margin-right: 6px;
+  margin-inline-end: 6px;
   background: var(--line);
   color: var(--ink);
   font-size: 10px;
@@ -609,4 +609,83 @@ footer svg {
 }
 .favicon:has(img) {
   background: transparent;
+}
+.signal {
+  display: inline-flex;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+}
+.signal svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.green {
+  background: #39d88a;
+  color: #063922;
+}
+.yellow {
+  background: #ffcc49;
+  color: #502f01;
+}
+.red {
+  background: #fb6367;
+  color: #410508;
+}
+#episode {
+  display: block;
+  margin: 8px 0;
+  font-weight: 650;
+}
+[dir='rtl'] #site,
+[dir='rtl'] #url,
+[dir='rtl'] #link {
+  direction: ltr;
+}
+[dir='rtl'] header strong {
+  letter-spacing: normal;
+}
+[dir='rtl'] #protected [role='tooltip'] {
+  left: auto;
+  right: -62px;
+}
+[dir='rtl'] #videos button {
+  text-align: start;
+}
+#options p {
+  font-size: 12px;
+}
+#options select {
+  padding: 7px 9px;
+}
+#members:has(button) .row:not(:has(button)) .signal {
+  margin-inline-end: 37px;
+}
+.signal:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+#members .row {
+  position: relative;
+}
+.signal:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  inset-inline-end: 58px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 2;
 }

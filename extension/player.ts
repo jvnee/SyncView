@@ -1,10 +1,14 @@
+import { Captions } from './lib/captions'
+import { FullscreenChat } from './lib/fullscreen'
+import type { State } from './lib/types'
 import { browser } from 'wxt/browser'
 import { correction, isEcho } from './lib/sync'
 import type { Play as Playback } from './lib/types'
 
 type Command =
   | { type: 'apply'; play: Playback; force: boolean; joining?: boolean }
-  | { type: 'hold'; paused: boolean }
+  | { type: 'preferences'; fullscreenChat: boolean; subtitles: string; locale: string }
+  | { type: 'chat'; message: State['chat'][number] }
   | { type: 'highlight' | 'pick'; index: number }
   | { type: 'overlay'; enabled: boolean; text: string }
   | { type: 'report' | 'sample' | 'detach' | 'diagnostics' | 'release' }
@@ -42,6 +46,11 @@ export function attach() {
   let pendingSample = false
   let status = ''
   let currentMedia = mediaId()
+  const captions = new Captions()
+  const chat = new FullscreenChat((text) => send('fullscreenChat', { text }))
+  let subtitles = 'default'
+  let behind = false
+  const adObserver = new MutationObserver(() => checkAd())
   let pinned = false
   let listeners = new AbortController()
   let overlay = false
@@ -121,6 +130,7 @@ export function attach() {
     else if (!video.readyState) next = 'Loading'
     else if (blocked) next = 'Click to join playback'
     else if (buffering) next = 'Buffering'
+    else if (behind) next = 'Falling behind'
     if (!force && next === status) return
     status = next
     send('status', { status })
@@ -158,6 +168,12 @@ export function attach() {
     const p = playback
     if (!v || !p || !v.readyState || ad || blocked) return
     const now = Date.now()
+    const lag =
+      !p.paused && p.time + ((now - p.at) * p.rate) / 1000 - v.currentTime > (behind ? 0.12 : 0.4)
+    if (lag !== behind) {
+      behind = lag
+      update()
+    }
     const { rate, seek } = correction(p, v.currentTime, now, force)
     let target = seek ?? v.currentTime
     if (v.seekable.length) {
@@ -189,6 +205,8 @@ export function attach() {
     buffering = false
     update()
     if (!ad) {
+      settlingUntil = performance.now() + 1500
+      if (playback) apply(true)
       if (pendingSample) sample()
       else send('resync')
     }
@@ -222,6 +240,7 @@ export function attach() {
       if (play.rate !== video.playbackRate) video.playbackRate = play.rate
     }
     playback = undefined
+    behind = false
     applied = play
     blocked = false
     update()
@@ -235,7 +254,12 @@ export function attach() {
     if (video && playback && applied && !ad && applied.rate !== playback.rate) {
       video.playbackRate = playback.rate
     }
+    adObserver.disconnect()
+    behind = false
     video = next
+    captions.select(next, subtitles)
+    const container = next?.closest('.html5-video-player')
+    if (container) adObserver.observe(container, { attributes: true, attributeFilter: ['class'] })
     ad = !!next?.closest('.ad-showing, .ad-interrupting')
     blocked = buffering = false
     applied = undefined
@@ -335,7 +359,18 @@ export function attach() {
           if (ranges.start(i) <= time && ranges.end(i) >= time) buffered = ranges.end(i) - time
         return Promise.resolve({ time, buffered, at: Date.now() })
       }
+      case 'preferences':
+        subtitles = command.subtitles
+        captions.select(video, subtitles)
+        chat.configure(command.fullscreenChat, command.locale)
+        break
+      case 'chat':
+        chat.receive(command.message)
+        break
       case 'release':
+        captions.select()
+        subtitles = 'default'
+        chat.configure(false, 'en')
         if (video && playback && !ad && video.playbackRate !== playback.rate)
           video.playbackRate = playback.rate
         playback = applied = undefined
@@ -365,19 +400,6 @@ export function attach() {
         break
       case 'sample':
         sample()
-        break
-      case 'hold':
-        if (video && !ad && video.paused !== command.paused) {
-          const held = video
-          if (command.paused) held.pause()
-          else
-            void held.play().catch(() => {
-              if (held !== video || disposed) return
-              playback = { ...snapshot(held), paused: false }
-              blocked = true
-              update()
-            })
-        }
         break
       case 'apply':
         if (command.joining) settlingUntil = performance.now() + 2500
@@ -410,6 +432,8 @@ export function attach() {
 
   function detach() {
     disposed = true
+    chat.configure(false, 'en')
+    document.removeEventListener('fullscreenchange', chat.mount)
     window.clearInterval(timer)
     observer.disconnect()
     select()
@@ -423,6 +447,7 @@ export function attach() {
 
   scope.syncViewReport = report
   browser.runtime.onMessage.addListener(receive)
+  document.addEventListener('fullscreenchange', chat.mount)
   document.addEventListener('fullscreenchange', draw)
   scan(document)
   refresh()

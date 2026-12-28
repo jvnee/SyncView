@@ -1,3 +1,7 @@
+import type { RoomUpdate } from '../../lib/types'
+import { messageList } from './messages'
+import { indicator } from './status'
+import { t, locale, translatePage } from './language'
 import { browser } from 'wxt/browser'
 import { media } from '../../lib/protocol'
 import type { State } from '../../lib/types'
@@ -6,6 +10,7 @@ const el = (id: string) => document.getElementById(id)!
 const field = (id: string) => el(id) as HTMLInputElement
 const button = (id: string) => el(id) as HTMLButtonElement
 const set = (id: string, value: string) => {
+  if (!['title', 'page-title', 'nickname', 'site'].includes(id)) value = t(value)
   if (el(id).textContent !== value) el(id).textContent = value
 }
 function tag(name: string, value = '', css = '') {
@@ -15,7 +20,7 @@ function tag(name: string, value = '', css = '') {
   return node
 }
 function control(text: string, handler: () => unknown) {
-  const node = tag('button', text, 'compact')
+  const node = tag('button', t(text), 'compact')
   node.onclick = handler
   return node
 }
@@ -53,6 +58,38 @@ function labelSite(id: string, url: string, text: string) {
   label.dataset.label = text
   label.textContent = text
   if (url) label.prepend(siteIcon(url))
+}
+translatePage()
+const messages = messageList(el('messages'), locale, t('You'), t('No messages yet.'))
+function showMessages() {
+  if (!options && !el('chat').hidden && state?.invite) messages.render(state.chat)
+}
+field('locale').value = locale
+field('subtitles').value = localStorage.getItem('subtitles') || 'default'
+field('fullscreenChat').checked = localStorage.getItem('fullscreenChat') === 'true'
+el('chatPrivacy').hidden = !field('fullscreenChat').checked
+function personal() {
+  const fullscreenChat = field('fullscreenChat').checked
+  const subtitles = field('subtitles').value
+  if (state?.invite)
+    void browser.runtime.sendMessage({
+      type: 'ui',
+      action: 'personal',
+      fullscreenChat,
+      subtitles,
+      locale,
+    })
+}
+field('locale').onchange = () => {
+  localStorage.setItem('locale', field('locale').value)
+  location.reload()
+}
+for (const key of ['subtitles', 'fullscreenChat']) {
+  field(key).onchange = () => {
+    localStorage.setItem(key, key === 'subtitles' ? field(key).value : String(field(key).checked))
+    el('chatPrivacy').hidden = !field('fullscreenChat').checked
+    personal()
+  }
 }
 let localIcon = ''
 let state: State
@@ -100,7 +137,7 @@ function screens() {
   el('room').hidden = options || !state.invite
   set('settings', options ? 'Done' : 'Settings')
   el('settings').setAttribute('aria-expanded', String(options))
-  labelSite('origin', joining ? '' : currentVideo, joining ? 'Private room' : site)
+  labelSite('origin', joining ? '' : currentVideo, joining ? t('Private room') : site)
   set('page-title', joining ? 'Join a room' : page || 'Open a video to start')
   set(
     'intro',
@@ -134,6 +171,7 @@ for (const tab of tabs) {
       el(candidate.dataset.view!).hidden = tab !== candidate
     }
     if (tab.dataset.view === 'chat') {
+      showMessages()
       el('messages').scrollTop = el('messages').scrollHeight
       markRead()
     }
@@ -152,7 +190,9 @@ function list(id: string, data: unknown, build: () => HTMLElement[]) {
 
 function render(next: State) {
   if (!state) field('name').value = next.name || 'Guest'
-  if (state?.invite !== next.invite) {
+  const changedRoom = state?.invite !== next.invite
+  if (changedRoom) {
+    messages.clear()
     for (const item of document.querySelectorAll<HTMLDetailsElement>('#people details'))
       item.open = false
     const failedJoin = !!state?.invite && !next.invite && !state.connected && !!next.error
@@ -170,6 +210,7 @@ function render(next: State) {
     field('password').value = ''
   }
   state = next
+  if (changedRoom) personal()
   screens()
   const host = !!state.id && state.id === state.host
   const active = !!state.invite
@@ -185,12 +226,10 @@ function render(next: State) {
     keys.clear()
   }
   el('recent').hidden = active || !state.recent || joining
-  if (state.recent) set('rejoin', 'Rejoin · ' + state.recent.site)
+  if (state.recent) set('rejoin', t('Rejoin') + ' · ' + state.recent.site)
   if (!active) return
   el('protected').hidden = !state.passwordSet
-  el('unread').hidden = !state.unread
-  set('unread', state.unread > 99 ? '99+' : String(state.unread))
-  markRead()
+  updateUnread()
   const d = state.diagnostics
   set('latency', d?.latency == null ? 'Measuring…' : Math.round(d.latency) + ' ms')
   set(
@@ -199,20 +238,25 @@ function render(next: State) {
       ? 'Unavailable'
       : d.drift === 0
         ? 'In sync'
-        : Math.abs(d.drift) + ' ms ' + (d.drift > 0 ? 'ahead' : 'behind'),
+        : Math.abs(d.drift) + ' ms ' + (d.drift > 0 ? t('ahead') : t('behind')),
   )
   set('buffered', d?.buffered == null ? 'Unavailable' : d.buffered.toFixed(1) + ' s')
   el('diagnostics').hidden = !state.following
   labelSite(
     'site',
     state.media?.url || '',
-    [state.media && hostname(state.media.url), state.locked && 'Locked'].filter(Boolean).join(' · '),
+    [state.media && hostname(state.media.url), state.locked && t('Locked')].filter(Boolean).join(' · '),
   )
   set('title', state.media?.title || 'Waiting for a video')
   el('follow').hidden = state.following || !state.media
   el('share').hidden =
     !host || !currentVideo || currentVideo === state.media?.url || currentVideo.startsWith(inviteBase)
   for (const id of ['focus', 'follow', 'title', 'site']) el(id).title = state.media?.url || ''
+  el('episode').hidden = !(
+    (state.episode && !state.following) ||
+    (host && state.candidate?.url === currentVideo)
+  )
+  set('share', state.candidate?.url === currentVideo ? 'Share next episode' : 'Share this tab instead')
   el('destination').hidden = state.following || !state.media
   el('useTab').hidden = !currentVideo || currentVideo !== state.media?.url
   el('resync').hidden = !state.following
@@ -226,13 +270,14 @@ function render(next: State) {
     action.disabled = !state.connected
   }
   set('add', host ? 'Add' : 'Suggest')
+  const online = state.members.filter((m) => m.status !== 'Disconnected').length
   set(
     'ready',
-    (state.ready ? 'Ready ✓' : "I'm ready") +
+    (state.ready ? t('Ready') + ' ✓' : t("I'm ready")) +
       ' · ' +
       state.members.filter((m) => m.ready).length +
       '/' +
-      state.members.length,
+      online,
   )
   el('ready').setAttribute('aria-pressed', String(state.ready))
   el('focus').hidden = el('tools').hidden = !state.following
@@ -256,7 +301,7 @@ function render(next: State) {
       const item = member.suggestion
       if (!item || state.queue.some((q) => q.url === item.url)) return []
       const row = tag('div', '', 'row')
-      const label = tag('small', member.name + ' suggested ' + hostname(item.url))
+      const label = tag('small', member.name + ' · ' + hostname(item.url))
       label.title = item.url
       row.append(label)
       if (host)
@@ -274,12 +319,11 @@ function render(next: State) {
   set('leave', host ? 'End room' : 'Leave room')
   el('continue').hidden = !(
     host &&
-    state.wait &&
-    state.members.some((m) => ['Buffering', 'In an ad'].includes(m.status))
+    state.members.some((m) => m.status === 'In an ad' || (state.wait && m.status === 'Buffering'))
   )
-  const count = 'People (' + state.members.length + ')'
+  const count = t('People') + ' (' + online + ')'
   if (tabs[0]?.textContent !== count) tabs[0]!.textContent = count
-  list('members', [state.members, state.host, state.id], () =>
+  list('members', [state.members, state.host, state.id, state.connected], () =>
     [...state.members]
       .sort((a, b) => Number(b.id === state.host) - Number(a.id === state.host))
       .map((member) => {
@@ -287,23 +331,24 @@ function render(next: State) {
         const me = member.id === state.id
         row.append(
           tag('span', Array.from(member.name)[0]?.toUpperCase() || '?', 'avatar'),
-          tag('bdi', member.name + (me ? ' (you)' : '')),
+          tag('bdi', member.name + (me ? ' (' + t('you') + ')' : '')),
         )
-        if (member.id === state.host) row.append(tag('small', 'Host'))
-        if (host && !me) {
+        if (member.id === state.host) row.append(tag('small', t('Host')))
+        if (host && !me && member.status !== 'Disconnected') {
           const transfer = control('···', () =>
             confirmAction(
-              'Make ' + member.name + ' the host?',
+              t('Make {name} the host?').replace('{name}', () => member.name),
               'Make host',
               () => send('transfer', { id: member.id }),
               'They’ll control the room settings and can end the session for everyone.',
             ),
           )
-          transfer.title = 'Make ' + member.name + ' host'
+          transfer.title = t('Make {name} the host?').replace('{name}', () => member.name)
           transfer.setAttribute('aria-label', transfer.title)
           row.append(transfer)
         }
-        row.append(tag('small', (member.ready ? 'Ready · ' : '') + member.status, 'end'))
+        const status = !state.connected ? 'Disconnected' : member.status
+        row.append(indicator(status, (member.ready ? t('Ready') + ' · ' : '') + t(status)))
         return row
       }),
   )
@@ -327,27 +372,7 @@ function render(next: State) {
       return pick
     }),
   )
-  const log = el('messages')
-  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8
-  list('messages', state.chat, () =>
-    state.chat.length
-      ? state.chat.map((message) => {
-          const line = tag('div', '', message.own ? 'mine' : '')
-          line.tabIndex = 0
-          const time = new Date(message.at).toLocaleTimeString([], {
-            hour: 'numeric',
-            minute: '2-digit',
-          })
-          line.append(
-            tag('b', message.own ? 'You' : message.name),
-            tag('time', time),
-            tag('bdi', message.text),
-          )
-          return line
-        })
-      : [tag('p', 'No messages yet.')],
-  )
-  if (atEnd) log.scrollTop = log.scrollHeight
+  showMessages()
   list('items', [state.queue, host], () =>
     state.queue.length
       ? state.queue.map((item, index) => {
@@ -368,7 +393,7 @@ function render(next: State) {
       : [
           tag(
             'p',
-            host ? 'Add a video for everyone to watch next.' : 'The host hasn’t added a video yet.',
+            t(host ? 'Add a video for everyone to watch next.' : 'The host hasn’t added a video yet.'),
           ),
         ],
   )
@@ -422,7 +447,7 @@ el('share').onclick = () => {
     'Share this video?',
     'Share',
     () => send('share', { url }),
-    'Everyone will see the page title and link. ' + url,
+    t('Everyone will see the page title and link.') + ' ' + url,
   )
 }
 el('follow').onclick = async () => {
@@ -489,13 +514,13 @@ field('muted').onchange = () => send('mute')
 el('adjust').onsubmit = async (event) => {
   event.preventDefault()
   if (await send('adjust', { index: field('seconds').valueAsNumber }))
-    notify('Your playback offset is ' + state.adjustment + ' s.')
+    notify(t('My timing offset (seconds)') + ' · ' + state.adjustment)
 }
 el('rename').onsubmit = async (event) => {
   event.preventDefault()
   if (await send('rename', { name: field('nickname').value })) {
     field('nickname').value = ''
-    notify('You’re now ' + state.name + '.')
+    notify(t('New nickname') + ' · ' + state.name)
   }
 }
 const queueTab = document.querySelector<HTMLButtonElement>('[data-view=queue]')!
@@ -541,7 +566,10 @@ el('settings').onclick = () => {
   options = !options
   screens()
   if (options) void checkAccess()
-  else markRead()
+  else {
+    showMessages()
+    markRead()
+  }
 }
 
 async function init() {
@@ -564,7 +592,7 @@ async function init() {
   const shortcut = shortcuts.find((c) => c.name === 'resync')?.shortcut
   if (shortcut) {
     button('resync').title = shortcut
-    set('shortcut', 'Press ' + shortcut + ' to resync your player.')
+    set('shortcut', t('Resync me') + ' · ' + shortcut)
   }
   if (url.startsWith(inviteBase) && /^[\w-]{22}#[\w-]{43}$/.test(url.slice(inviteBase.length))) {
     joining = true
@@ -573,9 +601,33 @@ async function init() {
   await send('state')
   subscribe()
 }
+function updateUnread() {
+  const badge = el('unread')
+  if (badge.hidden === !!state.unread) badge.hidden = !state.unread
+  if (state.unread) set('unread', state.unread > 99 ? '99+' : String(state.unread))
+  markRead()
+}
+function receive(update: RoomUpdate) {
+  if (!('memberId' in update)) return render(update)
+  if (!state || state.id !== update.memberId) return
+  const message = update.message
+  if (message) {
+    const last = state.chat.at(-1)?.id ?? 0
+    if (last >= message.id) return
+    if (last + 1 !== message.id) {
+      void send('state')
+      return
+    }
+    if (state.chat.length >= 100) state.chat.shift()
+    state.chat.push(message)
+    showMessages()
+  }
+  state.unread = update.unread
+  updateUnread()
+}
 function subscribe() {
   const port = browser.runtime.connect({ name: 'room-view' })
-  port.onMessage.addListener(render)
+  port.onMessage.addListener(receive)
   port.onDisconnect.addListener(() => window.setTimeout(subscribe, 1000))
 }
 let reading = false

@@ -165,7 +165,7 @@ async function run() {
 
   server = createServer(testCertificate(), (_, response) => {
     response.setHeader('Content-Type', 'text/html')
-    response.end(`<title>Test clip</title><video controls muted preload="auto" src="${clip}"></video>
+    response.end(`<title>Test clip</title><div class="html5-video-player"><video controls muted preload="auto" src="${clip}"></video></div>
         <script>
           window.times = {}
           for (const event of ['play', 'pause']) document.querySelector('video').addEventListener(event, () => {
@@ -266,7 +266,7 @@ async function run() {
   await host.send('enqueue', { url: url + 'episode2', title: 'Next episode' })
   await guest.waitFor('queue', (s) => s.queue[0]?.title === 'Next episode')
   if (process.env.SCREENSHOT_DIR) {
-    await host.popup.getByText('In sync', { exact: true }).nth(1).waitFor()
+    await host.popup.locator('.signal.green').nth(1).waitFor()
     await host.popup.locator('body').screenshot({ path: join(process.env.SCREENSHOT_DIR, 'room.png') })
     await guest.popup.locator('#settings').click()
     await guest.popup.locator('#theme').selectOption('dark')
@@ -280,6 +280,36 @@ async function run() {
   assert.equal((await host.send('read')).unread, 0)
   const diagnostics = (await guest.send('diagnostics')).diagnostics
   assert.ok(Number.isFinite(diagnostics.drift) && diagnostics.buffered >= 0)
+  await host.popup.locator('[data-view=chat]').click()
+  await guest.send('chat', { text: 'Ready to watch?' })
+  await host.popup.locator('#messages bdi').nth(1).waitFor()
+  await host.waitFor('chat read', (s) => s.unread === 0)
+  await host.popup.locator('[data-view=people]').click()
+  await second.evaluate(() => {
+    const v = document.querySelector('video')
+    v.addTextTrack('captions', 'English', 'en').mode = 'showing'
+    v.addTextTrack('subtitles', 'Arabic', 'ar-SA')
+  })
+  await guest.send('personal', { fullscreenChat: true, locale: 'en', subtitles: 'ar' })
+  await second.waitForFunction(() => document.querySelector('video').textTracks[1]?.mode === 'showing')
+  await guest.send('personal', { fullscreenChat: false, locale: 'en', subtitles: 'default' })
+  await second.waitForFunction(() => document.querySelector('video').textTracks[0]?.mode === 'showing')
+  await playback(video, 'play')
+  await second.waitForFunction(() => !document.querySelector('video').paused)
+  await second.evaluate(() => document.querySelector('.html5-video-player').classList.add('ad-showing'))
+  await host.waitFor('detected ad', (s) => s.members.some((m) => m.status === 'In an ad'))
+  await video.waitForFunction(() => document.querySelector('video').paused)
+  assert.equal((await playback(second)).paused, false)
+  await second.evaluate(() =>
+    document.querySelector('.html5-video-player').classList.remove('ad-showing'),
+  )
+  await video.waitForFunction(() => !document.querySelector('video').paused)
+  await playback(video, 'pause')
+  await second.waitForFunction(() => document.querySelector('video').paused)
+  await video.evaluate(() => {
+    document.querySelector('video').currentTime = 4
+  })
+  await second.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 4) < 0.1)
   await guest.send('rename', { name: 'Sam' })
   await guest.send('ready')
   await guest.send('suggest', { url: url + 'episode3' })

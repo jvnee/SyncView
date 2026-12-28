@@ -1,3 +1,5 @@
+import type { RoomUpdate } from '../lib/types'
+import { episode } from '../lib/episodes'
 import { browser } from 'wxt/browser'
 import { defineBackground } from 'wxt/utils/define-background'
 import { Connection, type Credentials, type Summary } from '../lib/connection'
@@ -7,6 +9,9 @@ import { expectedTime } from '../lib/sync'
 
 function initial(): State {
   return {
+    fullscreenChat: false,
+    subtitles: 'default',
+    locale: 'en',
     unread: 0,
     ready: false,
     adjustment: 0,
@@ -41,7 +46,7 @@ type Recent = Pick<State, 'name' | 'invite' | 'passwordSet'> & {
   until: number
 }
 const reactions = ['👍', '❤️', '😂', '👏', '😮']
-const waiting = ['Buffering', 'In an ad']
+const waiting = ['Buffering']
 function validPlay(p: Play) {
   return (
     p &&
@@ -58,6 +63,9 @@ function validPlay(p: Play) {
 }
 type Action = {
   type: string
+  fullscreenChat: boolean
+  subtitles: string
+  locale: string
   action: string
   event: string
   name: string
@@ -83,14 +91,18 @@ export default defineBackground(() => {
   let state = initial()
   let recent: Recent | undefined
   const popupUrl = browser.runtime.getURL('/popup.html')
-  const viewers = new Set<(snapshot: State) => void>()
-  function push() {
-    for (const render of viewers) render(state)
+  const viewers = new Set<(snapshot: RoomUpdate) => void>()
+  function push(update: RoomUpdate = state) {
+    for (const render of viewers) render(update)
   }
-  function badge(count: number) {
-    if (state.unread === count) return
+  let lastBadge: string | undefined
+  function badge(count = state.unread) {
     state.unread = count
-    void browser.action.setBadgeText({ text: count ? (count > 99 ? '99+' : String(count)) : '' })
+    const pending = state.candidate || (state.episode && !state.following)
+    const text = count ? (count > 99 ? '99+' : String(count)) : pending ? '▶' : ''
+    if (text === lastBadge) return
+    lastBadge = text
+    void browser.action.setBadgeText({ text })
   }
   let expiry: ReturnType<typeof setTimeout> | undefined
   function forget() {
@@ -146,13 +158,13 @@ export default defineBackground(() => {
     frame = 0
   }
   function reset(message = '') {
-    badge(0)
     link?.close()
     detach()
     tab = credentials = link = anchor = undefined
     held = ignored = false
     status = 'No video found'
     state = { ...initial(), error: message }
+    badge()
     offerRejoin()
     void browser.storage.session.remove('session')
     push()
@@ -173,27 +185,52 @@ export default defineBackground(() => {
       void player('sample')
     }
   }
+  function syncPreferences() {
+    void player('preferences', {
+      fullscreenChat: state.fullscreenChat,
+      subtitles: state.subtitles,
+      locale: state.locale,
+    })
+  }
   function overlay(text = '') {
+    if (!text) syncPreferences()
     void player('overlay', { enabled: state.overlay, text })
   }
   function resync() {
     if (state.connected) link?.send({ type: 'resync' })
     else apply(true)
   }
+  function setPaused(paused: boolean) {
+    if (!anchor || !isHost() || !state.connected) return
+    anchor = { ...anchor, time: position(), paused, at: Date.now() + (link?.offset ?? 0) }
+    link?.publish('play', anchor)
+    apply(true)
+  }
   function checkWait() {
-    if (!isHost()) return
-    const blocked = state.wait && state.members.some((m) => waiting.includes(m.status))
+    if (!isHost()) {
+      held = false
+      return
+    }
+    if (!state.connected) return
+    const blocked = state.members.some(
+      (m) => m.status === 'In an ad' || (state.wait && waiting.includes(m.status)),
+    )
     if (!blocked) ignored = false
-    if (blocked && !held && !ignored && anchor && !anchor.paused) {
+    if (blocked && !ignored && anchor && !anchor.paused) {
       held = true
-      void player('hold', { paused: true })
+      setPaused(true)
     } else if (!blocked && held) {
       held = false
-      void player('hold', { paused: false })
+      setPaused(false)
     }
   }
   function report(next = status) {
     status = next
+    if (state.following) {
+      delete state.candidate
+      delete state.episode
+    }
+    badge()
     const me = state.members.find((m) => m.id === state.id)
     if (!me) return
     me.name = state.name
@@ -215,29 +252,32 @@ export default defineBackground(() => {
     const members = room.members.map(
       (id) => state.members.find((m) => m.id === id) ?? { id, name: 'Guest', status: 'Connecting' },
     )
+    if (Array.isArray(room.offline))
+      for (const offline of room.offline.slice(0, 12)) {
+        const old = state.members.find((m) => m.id === offline)
+        if (old && !room.members.includes(offline))
+          members.push({ ...old, status: 'Disconnected', ready: false })
+      }
     Object.assign(state, { host, locked, hostOnly, wait, members })
     checkWait()
     push()
   }
   function chat(name: string, text: string, own = true) {
-    state.chat = [...state.chat.slice(-99), { name, text, at: Date.now(), own }]
+    const message = { id: (state.chat.at(-1)?.id ?? 0) + 1, name, text, at: Date.now(), own }
+    if (state.chat.length >= 100) state.chat.shift()
+    state.chat.push(message)
+    if (state.fullscreenChat) void player('chat', { message })
     if (!own) badge(state.unread + 1)
-    push()
-  }
-  function safeFollow(previous: Media | null, next: Media) {
-    const url = new URL(next.url)
-    return (
-      state.auto &&
-      previous &&
-      new URL(previous.url).origin === url.origin &&
-      ['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname) &&
-      ((url.pathname === '/watch' && /^[\w-]{11}$/.test(url.searchParams.get('v') ?? '')) ||
-        /^\/shorts\/[\w-]{11}$/.test(url.pathname))
-    )
+    push({ memberId: state.id, message, unread: state.unread })
   }
   function change(next: Media) {
     if (state.media?.url === next.url) return
-    const auto = safeFollow(state.media, next)
+    state.episode = !!state.media && !!episode(state.media, next)
+    delete state.candidate
+    const auto =
+      state.auto &&
+      state.episode &&
+      ['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(new URL(next.url).hostname)
     detach()
     state.following = false
     state.media = next
@@ -248,6 +288,7 @@ export default defineBackground(() => {
     if (auto) void follow().catch(fail)
   }
   function clearPosition() {
+    delete state.diagnostics
     state.adjustment = 0
     state.marks = []
     state.ready = false
@@ -280,7 +321,12 @@ export default defineBackground(() => {
       const p = value as Play
       if (!validPlay(p) || p.at > Date.now() + (link?.offset ?? 0) + 60000) return
       anchor = p
+      if (held && !p.paused) {
+        held = false
+        ignored = true
+      }
       apply()
+      checkWait()
     } else if (kind === 'queue' && Array.isArray(value) && value.length <= 20) {
       state.queue = value.map((m) => media(m.url, m.title))
     } else if (kind === 'status' && member) {
@@ -453,6 +499,7 @@ export default defineBackground(() => {
     switch (m.action) {
       case 'read':
         badge(0)
+        push({ memberId: state.id, unread: 0 })
         return
       case 'forgetRoom':
         forget()
@@ -572,6 +619,7 @@ export default defineBackground(() => {
         detach()
         tab = selected.id
         state.following = true
+        delete state.candidate
         report('Loading')
         await save()
         return inject()
@@ -579,6 +627,31 @@ export default defineBackground(() => {
       case 'follow':
         if (m.url && m.url !== state.media?.url) throw Error('The video changed. Check the new link.')
         return follow()
+      case 'personal': {
+        if (!state.invite) return
+        if (
+          typeof m.fullscreenChat !== 'boolean' ||
+          !['default', 'off', 'en', 'ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'].includes(
+            m.subtitles,
+          ) ||
+          !['en', 'ar', 'es'].includes(m.locale)
+        )
+          return
+        if (
+          state.fullscreenChat === m.fullscreenChat &&
+          state.subtitles === m.subtitles &&
+          state.locale === m.locale
+        )
+          return
+        Object.assign(state, {
+          fullscreenChat: m.fullscreenChat,
+          subtitles: m.subtitles,
+          locale: m.locale,
+        })
+        syncPreferences()
+        await save()
+        return
+      }
       case 'prefs':
         state.auto = m.auto
         state.overlay = m.overlay
@@ -617,6 +690,7 @@ export default defineBackground(() => {
         anchor = undefined
         tab = selected.id
         state.following = true
+        delete state.candidate
         state.media = item
         link?.publish('media', item)
         report('Loading')
@@ -639,7 +713,7 @@ export default defineBackground(() => {
       case 'continue':
         ignored = true
         held = false
-        void player('hold', { paused: false })
+        setPaused(false)
         return
       case 'enqueue':
         if (state.queue.length >= 20) throw Error('The queue is full.')
@@ -707,7 +781,24 @@ export default defineBackground(() => {
           time: Math.max(0, m.play.time - state.adjustment),
           at: m.play.at + (link?.offset ?? 0),
         }
+        if (held && !anchor.paused) {
+          held = false
+          ignored = true
+        }
         link?.publish('play', anchor)
+        checkWait()
+        break
+      case 'fullscreenChat':
+        if (
+          state.fullscreenChat &&
+          state.connected &&
+          typeof m.text === 'string' &&
+          m.text.trim() &&
+          m.text.length <= 500
+        ) {
+          link?.publish('chat', m.text)
+          chat(state.name, m.text)
+        }
         break
       case 'status':
         report(m.status)
@@ -732,7 +823,8 @@ export default defineBackground(() => {
       next = media(t.url ?? '', t.title ?? 'Video')
     } catch {}
     if (next?.url === state.media?.url) return
-    if (next && state.media && isHost() && safeFollowWithConsent(state.media, next)) {
+    const candidate = next && state.media && isHost() ? episode(state.media, next) : undefined
+    if (next && candidate && /(^|\.)youtube\.com$/.test(new URL(candidate.url).hostname)) {
       state.media = next
       clearPosition()
       report()
@@ -742,18 +834,11 @@ export default defineBackground(() => {
       void player('sample')
     } else {
       detach()
+      state.candidate = candidate
       state.following = false
       report()
       void save()
     }
-  }
-  function safeFollowWithConsent(previous: Media, next: Media) {
-    const u = new URL(next.url)
-    return (
-      u.origin === new URL(previous.url).origin &&
-      /(^|\.)youtube\.com$/.test(u.hostname) &&
-      ((u.pathname === '/watch' && u.searchParams.has('v')) || u.pathname.startsWith('/shorts/'))
-    )
   }
   const restored = browser.storage.session
     .get(['session', 'recent'])
@@ -777,7 +862,7 @@ export default defineBackground(() => {
       port.sender.url !== popupUrl
     )
       return
-    const render = (snapshot: State) => port.postMessage(snapshot)
+    const render = (snapshot: RoomUpdate) => port.postMessage(snapshot)
     viewers.add(render)
     port.onDisconnect.addListener(() => viewers.delete(render))
     void restored.then(() => {
@@ -793,7 +878,8 @@ export default defineBackground(() => {
         .then(() => ui(m))
         .catch(fail)
         .then(() => {
-          if (!['state', 'diagnostics', 'highlight'].includes(m.action)) push()
+          if (m.action === 'read') return { unread: state.unread }
+          if (!['state', 'diagnostics', 'highlight', 'chat', 'reaction'].includes(m.action)) push()
           return state
         })
     }
@@ -801,11 +887,25 @@ export default defineBackground(() => {
       void onPlayer(m, sender.frameId ?? 0, sender.url).catch(fail)
   })
   browser.tabs.onUpdated.addListener((id, info) => {
-    if (id !== tab || !state.following || !state.connected) return
+    if (id !== tab || !state.connected) return
+    if (!state.following) {
+      if (state.candidate && info.url && info.url !== state.candidate.url) {
+        delete state.candidate
+        badge()
+        push()
+      }
+      return
+    }
     if (info.status === 'loading') {
       frames.clear()
       awaitingSample = false
       state.videos = []
+    }
+    if (info.url && !info.status) {
+      void navigation()
+        .then(() => inject())
+        .catch(fail)
+      return
     }
     if (info.url && info.status !== 'complete') {
       void inject().catch(fail)
@@ -819,6 +919,7 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener((id) => {
     if (id === tab) {
       tab = undefined
+      delete state.candidate
       state.following = false
       report()
       void save()

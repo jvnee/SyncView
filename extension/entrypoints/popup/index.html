@@ -72,7 +72,8 @@
         <button class="compact primary watch" id="focus">Watch</button>
         <button class="compact primary watch" id="follow">Watch</button>
       </div>
-      <button hidden id="share">Share this tab instead</button>
+      <small id="episode" hidden>Next episode</small
+      ><button hidden id="share">Share this tab instead</button>
       <div id="destination" hidden>
         <button id="useTab" hidden>Use this tab once</button>
         <small>Watch opens the video site. Your browser may ask for access.</small>
@@ -179,6 +180,32 @@
     <main id="options" hidden>
       <h1>Settings</h1>
       <label
+        >Language<select id="locale">
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+          <option value="es">Español</option>
+        </select></label
+      >
+      <label class="toggle">Fullscreen chat<input id="fullscreenChat" type="checkbox" /></label>
+      <p id="chatPrivacy" hidden>Only use on trusted sites. The video page may observe keystrokes.</p>
+      <label
+        >Subtitles<select id="subtitles">
+          <option value="default">Site default</option>
+          <option value="off">Off</option>
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+          <option value="es">Español</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+          <option value="pt">Português</option>
+          <option value="hi">हिन्दी</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh">中文</option>
+        </select></label
+      >
+      <p>Only affects your player when the site offers compatible captions.</p>
+      <label
         >Theme<select id="theme">
           <option value="system">System</option>
           <option value="light">Light</option>
@@ -212,7 +239,8 @@
         <h2>Host controls</h2>
         <label class="toggle">Lock room<input type="checkbox" id="locked" /></label>
         <label class="toggle">Only I control playback<input type="checkbox" id="hostOnly" /></label>
-        <label class="toggle">Wait for everyone<input type="checkbox" id="wait" /></label>
+        <label class="toggle">Wait for buffering<input type="checkbox" id="wait" /></label>
+        <p>The room pauses for detected YouTube ads automatically.</p>
         <details>
           <summary id="rotate-label">Change password or remove someone</summary>
           <p>

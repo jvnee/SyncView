@@ -72,7 +72,7 @@ test('room admission, permissions, snapshot, reconnect and closure', { timeout: 
   host.send(frame)
   await host.next('error')
   guest.close()
-  await host.next('room')
+  assert.deepEqual((await host.next('room')).offline,[member.id])
   const back = await connect(t, room, auth, 'join', token)
   const welcome = await back.next('welcome')
   assert.equal(welcome.id, member.id)

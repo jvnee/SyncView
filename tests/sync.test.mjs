@@ -1,3 +1,4 @@
+import { episode } from '../extension/lib/episodes.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { correction, expectedTime, isEcho } from '../extension/lib/sync.ts'
@@ -32,4 +33,21 @@ test('remote controls and drift nudges do not bounce back to the room', () => {
   assert.equal(isEcho('seeked', { ...current, time: 50 }, applied), false)
   assert.equal(isEcho('ratechange', { ...current, rate: 1 }, applied), false)
   assert.equal(isEcho('seeked', current, undefined), false)
+})
+
+test('episode changes stay on the same video route and ignore private query links', () => {
+  const item = (url) => ({ url, title: 'Episode' })
+  const from = item('https://video.example.com/episodes/1')
+  const next = item('https://video.example.com/episodes/2')
+  assert.equal(episode(from, next), next)
+  for (const url of [
+    'https://other.example.com/episodes/2',
+    next.url + '?token=private',
+    'https://video.example.com/account',
+    'https://video.example.com/episodes/1',
+  ])
+    assert.equal(episode(from, item(url)), undefined)
+  const watch = item('https://www.youtube.com/watch?v=aaaaaaaaaaa')
+  assert.ok(episode(watch, item('https://www.youtube.com/watch?v=bbbbbbbbbbb')))
+  assert.equal(episode(watch, item(watch.url + '&list=42')), undefined)
 })
