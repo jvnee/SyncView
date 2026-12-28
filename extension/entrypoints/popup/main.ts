@@ -590,18 +590,21 @@ el('share').onclick = () => {
 }
 el('follow').onclick = async () => {
   const url = state.media?.url
-  if (!url || !url.startsWith('https://')) return
-  const permission = { origins: ['https://' + hostname(url) + '/*'] }
+  if (!url || !state.connected || state.following) return
+  const id = crypto.randomUUID()
+  const permission = { origins: [new URL(url).origin + '/*'] }
+  // Register the click before the native permission dialog can dismiss this popup.
+  const watch = (action: string) =>
+    browser.runtime.sendMessage({ type: 'ui', action, id, url, member: state.id })
+  const started = watch('watch').catch(() => null)
   try {
-    if (
-      !(await browser.permissions.contains(permission)) &&
-      !(await browser.permissions.request(permission))
-    )
-      return notify('Allow video access to follow the room.')
-    if (url === state.media?.url) await send('follow', { url })
-    else notify('The video changed. Check the new site before joining.')
+    // Firefox requires the original user gesture. Do not await anything before this call.
+    const allowed = await browser.permissions.request(permission)
+    if (!(await started)) return notify('Could not reach SyncView. Close the popup and try again.')
+    await watch(allowed ? 'watchGranted' : 'watchDenied')
   } catch {
-    notify('Check site permissions in your browser.')
+    await started
+    await watch('watchDenied').catch(() => {})
   }
 }
 el('end').onclick = () =>

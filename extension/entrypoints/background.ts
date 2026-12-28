@@ -72,6 +72,7 @@ type Action = {
   handoff: boolean
   accept: boolean
   points: number[]
+  member?: string
   action: string
   event: string
   name: string
@@ -174,6 +175,7 @@ export default defineBackground(() => {
     return browser.tabs.sendMessage(tab, { type, ...extra }, { frameId: target }).catch(() => {})
   }
   function detach() {
+    pendingWatch = undefined
     if (tab !== undefined) void browser.tabs.sendMessage(tab, { type: 'detach' }).catch(() => {})
     frames.clear()
     awaitingSample = false
@@ -546,6 +548,29 @@ export default defineBackground(() => {
       starting = false
     }
   }
+  // An action popup can disappear while the browser is asking for access.
+  // The grant event and the popup response may arrive in either order.
+  let pendingWatch: { id: string; url: string; session: Connection; expires: number } | undefined
+  async function resumeWatch() {
+    const request = pendingWatch
+    if (!request) return
+    const valid = () =>
+      request.session === link &&
+      request.url === state.media?.url &&
+      state.connected &&
+      !state.following &&
+      Date.now() < request.expires
+    if (!valid()) {
+      pendingWatch = undefined
+      return
+    }
+    const allowed = await browser.permissions.contains({ origins: [new URL(request.url).origin + '/*'] })
+    if (!allowed || pendingWatch !== request || !valid()) return
+    pendingWatch = undefined
+    state.error = ''
+    await follow()
+  }
+
   let openingVideo: { session: Connection | undefined; url: string; task: Promise<void> } | undefined
   function follow(automatic = false, previous?: { tab: number; url: string }) {
     const url = state.media?.url
@@ -621,7 +646,7 @@ export default defineBackground(() => {
       if (recent && recent.until <= Date.now()) forget()
       return
     }
-    state.error = ''
+    if (m.action !== 'watchDenied' && m.action !== 'watchGranted') state.error = ''
     switch (m.action) {
       case 'read':
         badge(0)
@@ -790,6 +815,27 @@ export default defineBackground(() => {
         await save()
         return inject()
       }
+      case 'watch':
+        if (
+          !link ||
+          !state.connected ||
+          state.following ||
+          !state.media ||
+          m.member !== state.id ||
+          m.url !== state.media.url
+        )
+          throw Error('The video changed. Check the new link.')
+        pendingWatch = { id: m.id, url: m.url, session: link, expires: Date.now() + 60000 }
+        return resumeWatch()
+      case 'watchGranted':
+        if (pendingWatch?.id === m.id) return resumeWatch()
+        return
+      case 'watchDenied':
+        if (pendingWatch?.id === m.id) {
+          pendingWatch = undefined
+          throw Error('Allow video access to follow the room.')
+        }
+        return
       case 'follow':
         if (m.url && m.url !== state.media?.url) throw Error('The video changed. Check the new link.')
         return follow()
@@ -1125,11 +1171,23 @@ export default defineBackground(() => {
   browser.commands.onCommand.addListener((name) => {
     if (name === 'resync') void restored.then(resync)
   })
+  browser.permissions.onAdded.addListener(({ origins }) => {
+    if (origins?.length && pendingWatch) void resumeWatch().catch(fail)
+  })
   browser.permissions.onRemoved.addListener(({ origins }) => {
-    if (tab === undefined || !origins?.length) return
-    detach()
-    state.following = false
-    report()
-    void save()
+    const current = state.media
+    const session = link
+    if (tab === undefined || !origins?.length || !current || !state.following) return
+    void browser.permissions
+      .contains({ origins: [new URL(current.url).origin + '/*'] })
+      .then((allowed) => {
+        if (allowed || session !== link || current !== state.media || !state.following) return
+        detach()
+        state.following = false
+        state.error = 'Allow video access to follow the room.'
+        report()
+        void save()
+      })
+      .catch(fail)
   })
 })

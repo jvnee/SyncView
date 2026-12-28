@@ -151,6 +151,19 @@ async function run() {
   manifest.host_permissions = [url + '*']
   await writeFile(join(extension, 'manifest.json'), JSON.stringify(manifest))
 
+  // Simulate a grant delivered after the action popup has closed.
+  const background = join(extension, 'background.js')
+  await writeFile(
+    background,
+    `
+    const add = chrome.permissions.onAdded.addListener.bind(chrome.permissions.onAdded)
+    chrome.permissions.onAdded.addListener = listener => {
+      globalThis.grant = listener
+      add(listener)
+    }
+  ` + (await readFile(background, 'utf8')),
+  )
+
   // Simulate a browser denying the extension's first play request on the next video.
   const script = join(extension, 'player.js')
   await writeFile(
@@ -215,11 +228,36 @@ async function run() {
     guest.context.pages().every((page) => page.url() !== url),
     'Must ask before opening a link',
   )
-  await guest.send('follow', { url })
+  const worker = guest.context.serviceWorkers()[0]
+  await worker.evaluate(() => {
+    const contains = chrome.permissions.contains.bind(chrome.permissions)
+    chrome.permissions.contains = async () => {
+      globalThis.checked = true
+      return false
+    }
+    globalThis.allow = () => {
+      chrome.permissions.contains = contains
+      globalThis.grant({ origins: ['https://video.example.com/*'] })
+    }
+  })
+  const action = await guest.context.newPage()
+  await action.goto(popup.url())
+  await action.evaluate(() => {
+    chrome.permissions.request = () => new Promise(() => {})
+  })
+  await action.locator('#follow').click()
+  await until('background received Watch', () => worker.evaluate(() => globalThis.checked))
+  await action.close()
+  assert.equal((await guest.send('state')).following, false)
+  await worker.evaluate(() => {
+    globalThis.allow()
+    globalThis.allow()
+  })
   const second = await until('guest video', () =>
     guest.context.pages().find((page) => page.url() === url),
   )
   await guest.waitFor('guest player', (s) => s.following && s.videos.length)
+  assert.equal(guest.context.pages().filter((page) => page.url() === url).length, 1)
   await second.waitForFunction(() => document.querySelector('video').readyState >= 3)
   await host.waitFor(
     'two players',

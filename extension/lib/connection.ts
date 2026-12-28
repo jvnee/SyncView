@@ -76,7 +76,8 @@ export class Connection {
       if (Date.now() - last > 55000) ws.close()
       else this.send({ type: 'ping', at: Date.now() })
     }, 20000)
-    const admit = () =>
+    const admit = () => {
+      if (ws !== this.socket || ws.readyState !== WebSocket.OPEN) return
       ws.send(
         JSON.stringify({
           type: create === 'connect' ? 'connect' : create ? 'start' : 'join',
@@ -84,6 +85,7 @@ export class Connection {
           token,
         }),
       )
+    }
     if (ws.readyState === WebSocket.OPEN) admit()
     else ws.onopen = admit
     ws.onmessage = (event) => {
@@ -158,7 +160,9 @@ export class Connection {
         this.attempts > 2 ? 'Relay unavailable or at capacity. Retrying…' : 'Reconnecting…',
         false,
       )
-      const delay = Math.min(30000, 1000 * 2 ** this.attempts++) + Math.random() * 500
+      // Spread retries across the backoff window after a widespread outage.
+      const limit = Math.min(30000, 2000 * 2 ** Math.min(this.attempts++, 4))
+      const delay = limit * (0.5 + Math.random() * 0.5)
       this.timer = setTimeout(() => this.connect(this.id ? false : create), delay)
     }
   }
