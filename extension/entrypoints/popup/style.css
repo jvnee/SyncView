@@ -24,10 +24,14 @@
 #notice:empty {
   display: none !important;
 }
+html {
+  background: var(--soft);
+}
 body {
-  margin: 0;
-  padding: 10px 20px 6px;
-  width: 398px;
+  margin: 4px;
+  padding: 6px 16px 4px;
+  width: 390px;
+  border-radius: 18px;
 
   background: var(--paper);
   color: var(--ink);
@@ -175,21 +179,28 @@ summary {
   padding: 6px 0;
 }
 nav {
-  margin-bottom: 8px;
-  gap: 0;
-  border-bottom: 1px solid var(--line);
+  margin: 12px 0 8px;
+  padding: 4px;
+  gap: 4px;
+  background: var(--soft);
+  border-radius: 14px;
 }
 nav button {
-  margin: 0 0 -1px;
+  margin: 0;
   color: var(--muted);
+  background: transparent;
   border: 0;
-  border-bottom: 2px solid transparent;
   font-size: 13px;
-  border-radius: 0;
+  padding: 8px 4px;
+  border-radius: 10px;
+}
+nav button:hover {
+  background: var(--line);
 }
 nav [aria-pressed='true'] {
   color: var(--ink);
-  border-color: currentColor;
+  background: var(--paper);
+  box-shadow: 0 1px 3px #0002;
 }
 .scroll {
   overflow: auto;
@@ -310,16 +321,20 @@ footer button {
   display: block;
 }
 #protected {
-  color: #13824a;
+  color: #087843;
+  background: #dcfce7;
+  padding: 4px;
+  border-radius: 9px;
   position: relative;
   display: flex;
 }
 [data-theme='dark'] #protected {
-  color: #51d891;
+  color: #63e9a0;
+  background: #174331;
 }
 [role='tooltip'] {
   position: absolute;
-  top: 22px;
+  top: 28px;
   inset-inline-start: 0;
   background: var(--ink);
   color: var(--paper);
@@ -384,21 +399,23 @@ footer button {
 #people details[open] > summary:after {
   transform: rotate(225deg);
 }
-#people:has(#tools[open]) :is(#members, #quick) {
+#people:has(#tools[open]) #members {
   display: none;
 }
 #people details[open] {
   padding-bottom: 8px;
 }
-#quick {
-  margin: 2px 0 5px;
+#away {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 14px;
 }
-#quick button {
-  background: var(--soft);
-  color: var(--ink);
+#away[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
 }
-#quick button:hover {
-  background: var(--line);
+footer.row {
+  margin-top: 8px;
 }
 #marks {
   max-height: 78px;

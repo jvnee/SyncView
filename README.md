@@ -23,9 +23,9 @@ Everyone needs the extension and access to the video. Each browser streams direc
 ### During a watch party
 
 - **Resync me** catches you up. The default shortcut is `Alt+Shift+Y`.
-- **Step away** tells friends you’re taking a break. Choose **I’m back** to catch up.
+- The moon button marks you **AFK**. Click it again to catch up.
 - **Playback tools** lets you choose an embedded player, check for delays or save a moment. Your bookmarks are private. Jumping to one moves everyone.
-- **Share this tab instead** switches the room to a different video. Guests can turn off autoplay in **Settings → Playback**.
+- **Share this tab instead** switches the room to a different video. Opening the popup on another tab keeps the current video playing. Guests can turn off autoplay in **Settings → Playback**.
 
 Under **Settings**, turn on **Up next** in Appearance to share a queue. In Chat, you can let incoming messages appear over a fullscreen video. Use this only on sites you trust. The page may see what you type.
 

@@ -288,6 +288,21 @@ async function run() {
       const drift = Math.abs(a.time - b.time - (a.timestamp - b.timestamp) / 1000)
       console.log('Playback drift (s)', drift)
       assert.ok(drift < 0.5)
+      await second.bringToFront()
+      await second.evaluate(() => {
+        window.dispatchEvent(new Event('blur'))
+        document.querySelector('video').pause()
+        if (!document.querySelector('video').paused) throw Error('Expected site pause')
+      })
+      await guest.popup.bringToFront()
+      await guest.popup.reload()
+      await guest.popup.locator('#members bdi').first().waitFor()
+      await delay(550)
+      assert.equal((await playback(video)).paused, false, 'A site pause on blur reached the host')
+      await second.bringToFront()
+      await second.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await second.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 4000 })
+      await second.evaluate(() => { delete window.times.pause })
     }
   }
   const drift = Math.abs((await playback(video)).time - (await playback(second)).time)
@@ -363,11 +378,16 @@ async function run() {
     document.querySelector('video').currentTime = 4
   })
   await second.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 4) < 0.1)
+  const away = guest.popup.locator('#away')
+  assert.equal(await away.getAttribute('title'), 'AFK')
+  await away.click()
+  await host.waitFor('guest away', (s) => s.members.some((m) => m.status === 'Away'))
+  await away.click()
+  await host.waitFor('guest back', (s) => s.members.every((m) => m.status !== 'Away'))
   await guest.send('rename', { name: 'Sam' })
-  await guest.send('ready')
   await guest.send('suggest', { url: url + 'episode3' })
-  await host.waitFor('ready and suggestion', (s) =>
-    s.members.some((m) => m.name === 'Sam' && m.ready && m.suggestion?.url === url + 'episode3'),
+  await host.waitFor('guest suggestion', (s) =>
+    s.members.some((m) => m.name === 'Sam' && m.suggestion?.url === url + 'episode3'),
   )
   await host.send('enqueue', { url: url + 'episode3', title: 'Finale' })
   await host.send('first', { index: 1 })

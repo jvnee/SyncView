@@ -59,8 +59,28 @@ export function attach() {
   let disposed = false
   let waitingTimer = 0
   let settlingUntil = 0
+  let focusLossUntil = 0
+  let localPause = false
+  function lostFocus() {
+    focusLossUntil = performance.now() + 750
+  }
+  function restorePlayback() {
+    if (document.hidden || !localPause) return
+    localPause = false
+    send('resync')
+  }
+  function visibilityChanged() {
+    if (document.hidden) lostFocus()
+    else restorePlayback()
+  }
+  window.addEventListener('blur', lostFocus)
+  window.addEventListener('focus', restorePlayback)
+  document.addEventListener('visibilitychange', visibilityChanged)
   const interaction = (event: Event) => {
-    if (event.isTrusted) settlingUntil = 0
+    if (event.isTrusted) {
+      settlingUntil = focusLossUntil = 0
+      localPause = false
+    }
   }
   document.addEventListener('pointerdown', interaction, true)
   document.addEventListener('keydown', interaction, true)
@@ -227,7 +247,20 @@ export function attach() {
     }
     if (!video.readyState) return
     const play = snapshot(video)
+    if (!play.paused) localPause = false
     if (isEcho(event.type, play, applied)) return
+    // Sites may pause on blur or visibility loss. Keep that interruption local.
+    if (
+      play.paused &&
+      !video.ended &&
+      (localPause || document.hidden || performance.now() < focusLossUntil)
+    ) {
+      if (!localPause) {
+        localPause = true
+        send('resync')
+      }
+      return
+    }
     // A page can autoplay or restore a saved position after metadata arrives.
     // Don't let those startup events move an already established room.
     if (playback && performance.now() < settlingUntil) {
@@ -256,6 +289,7 @@ export function attach() {
     }
     adObserver.disconnect()
     behind = false
+    localPause = false
     video = next
     captions.select(next, subtitles)
     const container = next?.closest('.html5-video-player')
@@ -465,6 +499,9 @@ export function attach() {
     select()
     panel?.remove()
     document.removeEventListener('fullscreenchange', draw)
+    window.removeEventListener('blur', lostFocus)
+    window.removeEventListener('focus', restorePlayback)
+    document.removeEventListener('visibilitychange', visibilityChanged)
     document.removeEventListener('pointerdown', interaction, true)
     document.removeEventListener('keydown', interaction, true)
     browser.runtime.onMessage.removeListener(receive)

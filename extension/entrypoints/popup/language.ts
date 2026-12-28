@@ -1,4 +1,11 @@
 const translations: Record<string, [string, string, string, string]> = {
+  'Share new episodes in the same tab. Opening SyncView on YouTube can start an empty room’s first video.':
+    [
+      'شارك الحلقات الجديدة في علامة التبويب نفسها. يمكن للمضيف فتح SyncView على يوتيوب لمشاركة أول فيديو.',
+      'Comparte nuevos episodios en la misma pestaña. Si aún no hay vídeo, abre SyncView en YouTube para compartir el primero.',
+      'Partagez les épisodes suivants dans le même onglet. Ouvrez SyncView sur YouTube pour partager la première vidéo du salon.',
+      'Teile neue Folgen im selben Tab. Öffne SyncView auf YouTube, um das erste Video im Raum zu teilen.',
+    ],
   'Create room': ['إنشاء غرفة', 'Crear sala', 'Créer un salon', 'Raum erstellen'],
   'Create or join a room': [
     'أنشئ غرفة أو انضم إليها',
@@ -268,8 +275,6 @@ const translations: Record<string, [string, string, string, string]> = {
     'Continuer sans attendre',
     'Ohne sie fortsetzen',
   ],
-  "I'm ready": ['أنا جاهز', 'Estoy listo', 'Je suis prêt', 'Bin bereit'],
-  Ready: ['جاهز', 'Listo', 'Prêt', 'Bereit'],
   Host: ['المضيف', 'Anfitrión', 'Hôte', 'Host'],
   you: ['أنت', 'tú', 'vous', 'du'],
   You: ['أنت', 'Tú', 'Vous', 'Du'],
@@ -548,12 +553,6 @@ const translations: Record<string, [string, string, string, string]> = {
     'Lecture réservée aux hôtes',
     'Nur Hosts steuern die Wiedergabe',
   ],
-  'Wait for buffering': [
-    'انتظار تحميل الفيديو',
-    'Esperar a que cargue el vídeo',
-    'Attendre le chargement',
-    'Auf Pufferung warten',
-  ],
   'The room pauses for detected YouTube ads automatically.': [
     'تتوقف الغرفة تلقائيًا عند رصد إعلان على يوتيوب.',
     'La sala se pausa si detecta anuncios de YouTube.',
@@ -635,7 +634,7 @@ const translations: Record<string, [string, string, string, string]> = {
     'Verbindungsstatus',
   ],
   Privacy: ['الخصوصية', 'Privacidad', 'Confidentialité', 'Datenschutz'],
-  'Step away': ['سأغيب قليلاً', 'Ausentarme', 'M’absenter', 'Kurz weg'],
+  AFK: ['بعيد عن الجهاز', 'Ausente', 'Absent', 'Abwesend'],
   'I’m back': ['عدت', 'Ya volví', 'De retour', 'Wieder da'],
   Away: ['غائب', 'Ausente', 'Absent', 'Abwesend'],
   'Keep saved moments': [

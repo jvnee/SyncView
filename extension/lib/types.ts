@@ -1,6 +1,6 @@
 export type Media = { url: string; title: string }
 export type Play = { time: number; paused: boolean; rate: number; at: number }
-export type Member = { id: string; name: string; status: string; ready?: boolean; suggestion?: Media }
+export type Member = { id: string; name: string; status: string; suggestion?: Media }
 export interface State {
   approval?: boolean
   handoff?: boolean
@@ -16,7 +16,6 @@ export interface State {
   candidate?: Media
   unread: number
   diagnostics?: { latency?: number; drift?: number; buffered?: number }
-  ready: boolean
   suggestion?: Media
   adjustment: number
   muted: boolean
@@ -33,7 +32,6 @@ export interface State {
   members: Member[]
   locked: boolean
   hostOnly: boolean
-  wait: boolean
   overlay: boolean
   auto: boolean
   autoShare: boolean

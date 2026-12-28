@@ -361,7 +361,10 @@ function render(next: State) {
   field('locked').disabled = field('approval').disabled = !!state.revoked
   el('revoke').hidden = !!state.revoked
   el('copy').hidden = !!state.revoked || !state.connected
-  set('away', state.away ? 'I’m back' : 'Step away')
+  const away = button('away')
+  away.title = state.away ? t('I’m back') : t('AFK')
+  away.setAttribute('aria-label', away.title)
+  away.setAttribute('aria-pressed', String(state.away))
   el('away').hidden = !state.connected
   list('requests', [manager, state.requests], () =>
     manager
@@ -377,7 +380,7 @@ function render(next: State) {
       : [],
   )
   el('host').hidden = !active || !host
-  for (const key of ['overlay', 'auto', 'autoShare', 'locked', 'wait', 'hostOnly'] as const)
+  for (const key of ['overlay', 'auto', 'autoShare', 'locked', 'hostOnly'] as const)
     field(key).checked = state[key]
   if (!active && keys.size) {
     for (const id of ['messages', 'members', 'items', 'videos', 'title', 'site'])
@@ -431,15 +434,6 @@ function render(next: State) {
   }
   set('add', manager ? 'Add' : 'Suggest')
   const online = state.members.filter((m) => m.status !== 'Disconnected').length
-  set(
-    'ready',
-    (state.ready ? t('Ready') + ' ✓' : t("I'm ready")) +
-      ' · ' +
-      state.members.filter((m) => m.ready).length +
-      '/' +
-      online,
-  )
-  el('ready').setAttribute('aria-pressed', String(state.ready))
   el('focus').hidden = el('tools').hidden = !state.following
   field('muted').checked = state.muted
   if (document.activeElement !== field('seconds') && !el('tools').hasAttribute('open'))
@@ -477,10 +471,7 @@ function render(next: State) {
     }),
   )
   set('leave', host ? 'End room' : 'Leave room')
-  el('continue').hidden = !(
-    host &&
-    state.members.some((m) => m.status === 'In an ad' || (state.wait && m.status === 'Buffering'))
-  )
+  el('continue').hidden = !(host && state.members.some((m) => m.status === 'In an ad'))
   const count = t('People') + ' (' + online + ')'
   if (tabs[0]?.textContent !== count) tabs[0]!.textContent = count
   list('members', [state.members, state.cohosts, state.host, state.id, state.connected], () =>
@@ -512,12 +503,7 @@ function render(next: State) {
         }
         const status = !state.connected ? 'Disconnected' : member.status
         row.append(
-          indicator(
-            status,
-            (member.ready ? t('Ready') + ' · ' : '') +
-              t(status) +
-              (Object.hasOwn(hint, status) ? ' · ' + t(hint[status]!) : ''),
-          ),
+          indicator(status, t(status) + (Object.hasOwn(hint, status) ? ' · ' + t(hint[status]!) : '')),
         )
         return row
       }),
@@ -704,12 +690,11 @@ el('enqueue').onsubmit = async (event) => {
   )
     field('url').value = ''
 }
-for (const id of ['locked', 'hostOnly', 'wait']) {
+for (const id of ['locked', 'hostOnly']) {
   field(id).onchange = () =>
     send('settings', {
       locked: field('locked').checked,
       hostOnly: field('hostOnly').checked,
-      wait: field('wait').checked,
     })
 }
 for (const id of ['auto', 'autoShare', 'overlay']) {
@@ -721,7 +706,7 @@ for (const id of ['auto', 'autoShare', 'overlay']) {
     })
 }
 
-for (const action of ['ready', 'focus', 'mark', 'rewind']) el(action).onclick = () => send(action)
+for (const action of ['focus', 'mark', 'rewind']) el(action).onclick = () => send(action)
 field('muted').onchange = () => send('mute')
 el('adjust').onsubmit = async (event) => {
   event.preventDefault()
@@ -834,7 +819,7 @@ function receive(update: RoomUpdate) {
         update.autoShare &&
         update.host === update.id &&
         publicVideo(currentVideo) &&
-        currentVideo !== update.media?.url
+        !update.media
       )
         void send('share', { url: currentVideo })
     }

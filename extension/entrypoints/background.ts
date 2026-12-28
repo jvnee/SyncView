@@ -14,7 +14,6 @@ function initial(): State {
     subtitles: 'default',
     locale: 'en',
     unread: 0,
-    ready: false,
     adjustment: 0,
     muted: false,
     marks: [],
@@ -28,7 +27,6 @@ function initial(): State {
     members: [],
     locked: false,
     hostOnly: false,
-    wait: false,
     overlay: false,
     auto: true,
     autoShare: true,
@@ -48,7 +46,6 @@ type Recent = Pick<State, 'name' | 'invite' | 'passwordSet'> & {
   until: number
 }
 const reactions = ['👍', '❤️', '😂', '👏', '😮']
-const waiting = ['Buffering']
 function validPlay(p: Play) {
   return (
     p &&
@@ -82,7 +79,6 @@ type Action = {
   id: string
   locked: boolean
   hostOnly: boolean
-  wait: boolean
   auto: boolean
   autoShare: boolean
   roomName?: string
@@ -239,9 +235,7 @@ export default defineBackground(() => {
       return
     }
     if (!state.connected) return
-    const blocked = state.members.some(
-      (m) => m.status === 'In an ad' || (state.wait && waiting.includes(m.status)),
-    )
+    const blocked = state.members.some((m) => m.status === 'In an ad')
     if (!blocked) ignored = false
     if (blocked && !ignored && anchor && !anchor.paused) {
       held = true
@@ -262,13 +256,11 @@ export default defineBackground(() => {
     if (!me) return
     me.name = state.name
     me.status = state.away ? 'Away' : state.following ? status : 'Different video'
-    me.ready = state.ready
     me.suggestion = state.suggestion
     if (!state.connected) return
     link?.publish('status', {
       name: me.name,
       status: me.status,
-      ready: me.ready,
       suggestion: me.suggestion,
     })
     checkWait()
@@ -276,15 +268,14 @@ export default defineBackground(() => {
   }
   function summary(room: Summary, id?: string) {
     if (id) state.id = id
-    const { host, locked, hostOnly, wait } = room
+    const { host, locked, hostOnly } = room
     const members = room.members.map(
       (id) => state.members.find((m) => m.id === id) ?? { id, name: 'Guest', status: 'Connecting' },
     )
     if (Array.isArray(room.offline))
       for (const offline of room.offline.slice(0, 12)) {
         const old = state.members.find((m) => m.id === offline)
-        if (old && !room.members.includes(offline))
-          members.push({ ...old, status: 'Disconnected', ready: false })
+        if (old && !room.members.includes(offline)) members.push({ ...old, status: 'Disconnected' })
       }
     const cohosts = Array.isArray(room.cohosts)
       ? room.cohosts.filter((id) => room.members.includes(id) && id !== host)
@@ -299,7 +290,6 @@ export default defineBackground(() => {
       cohosts,
       locked,
       hostOnly,
-      wait,
       members,
       approval: !!room.approval,
       handoff: room.handoff !== false,
@@ -345,7 +335,6 @@ export default defineBackground(() => {
     delete state.diagnostics
     state.adjustment = 0
     state.marks = []
-    state.ready = false
     held = ignored = false
   }
   function position() {
@@ -384,7 +373,7 @@ export default defineBackground(() => {
     } else if (kind === 'queue' && Array.isArray(value) && value.length <= 20) {
       state.queue = value.map((m) => media(m.url, m.title))
     } else if (kind === 'status' && member) {
-      const v = value as { name: string; status: string; ready?: boolean; suggestion?: Media }
+      const v = value as { name: string; status: string; suggestion?: Media }
       if (
         typeof v.name !== 'string' ||
         v.name.length > 24 ||
@@ -396,7 +385,6 @@ export default defineBackground(() => {
       member.name = v.name
       if (renamed) rememberRoster()
       member.status = v.status
-      member.ready = v.ready === true
       member.suggestion = v.suggestion ? media(v.suggestion.url, v.suggestion.title) : undefined
       checkWait()
     } else if (member && typeof value === 'string' && value.length <= 500) {
@@ -746,16 +734,9 @@ export default defineBackground(() => {
       }
       case 'away':
         state.away = !state.away
-        state.ready = false
         report()
         void save()
         if (!state.away) resync()
-        return
-      case 'ready':
-        state.away = false
-        state.ready = !state.ready
-        report()
-        void save()
         return
       case 'mute':
         state.muted = !state.muted
@@ -937,7 +918,7 @@ export default defineBackground(() => {
         return inject()
       }
       case 'settings':
-        link?.send({ type: 'settings', locked: m.locked, hostOnly: m.hostOnly, wait: m.wait })
+        link?.send({ type: 'settings', locked: m.locked, hostOnly: m.hostOnly, wait: false })
         return
       case 'transfer':
         link?.send({ type: 'transfer', id: m.id })

@@ -101,10 +101,6 @@
         <button id="retryVideo" hidden>Retry playback</button>
         <p id="missing" hidden></p>
         <button id="continue" hidden>Continue without them</button>
-        <div class="row" id="quick">
-          <button class="plain" id="away">Step away</button
-          ><button class="plain" id="ready">I'm ready</button>
-        </div>
         <details id="tools">
           <summary>Playback tools</summary>
           <div class="row">
@@ -176,6 +172,12 @@
         </form>
       </section>
       <footer class="row">
+        <button id="away" aria-label="AFK" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z" />
+            <path d="M15 4h5l-5 6h5" />
+          </svg>
+        </button>
         <button id="resync" class="primary">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5" /></svg
@@ -246,7 +248,8 @@
           <div>
             <label class="toggle">Auto-share videos<input id="autoShare" type="checkbox" /></label>
             <p>
-              Share new episodes in the shared tab and YouTube videos where you open SyncView as host.
+              Share new episodes in the same tab. Opening SyncView on YouTube can start an empty room’s
+              first video.
             </p>
             <label class="toggle room-only"
               >Show playback overlay<input id="overlay" type="checkbox"
@@ -324,7 +327,6 @@
           <label class="toggle"
             >Only hosts control playback<input type="checkbox" id="hostOnly"
           /></label>
-          <label class="toggle">Wait for buffering<input type="checkbox" id="wait" /></label>
           <p>The room pauses for detected YouTube ads automatically.</p>
           <details>
             <summary id="rotate-label">Replace room and password</summary>
