@@ -3,7 +3,7 @@ import { correction, isEcho } from './lib/sync'
 import type { Play as Playback } from './lib/types'
 
 type Command =
-  | { type: 'apply', play: Playback, force: boolean }
+  | { type: 'apply', play: Playback, force: boolean, joining?: boolean }
   | { type: 'hold', paused: boolean }
   | { type: 'highlight' | 'pick', index: number }
   | { type: 'overlay', enabled: boolean, text: string }
@@ -49,6 +49,12 @@ export function attach() {
   let panel: HTMLElement | undefined
   let disposed = false
   let waitingTimer = 0
+  let settlingUntil = 0
+  const interaction = (event: Event) => {
+    if (event.isTrusted) settlingUntil = 0
+  }
+  document.addEventListener('pointerdown', interaction, true)
+  document.addEventListener('keydown', interaction, true)
 
   function send(event: string, data = {}) {
     if (disposed) return
@@ -167,6 +173,12 @@ export function attach() {
     if (!video || ad || !video.readyState) return
     const play = snapshot(video)
     if (isEcho(event.type, play, applied)) return
+    // A page can autoplay or restore a saved position after metadata arrives.
+    // Don't let those startup events move an already established room.
+    if (playback && performance.now() < settlingUntil) {
+      apply(true)
+      return
+    }
     if (event.type !== 'ratechange' && playback) {
       play.rate = playback.rate
       if (play.rate !== video.playbackRate) video.playbackRate = play.rate
@@ -210,6 +222,7 @@ export function attach() {
     }
     function ready() {
       checkAd()
+      if (settlingUntil) settlingUntil = performance.now() + 2500
       if (pendingSample) sample()
       else if (playback) apply(true)
       else send('resync')
@@ -281,6 +294,7 @@ export function attach() {
         }
         break
       case 'apply':
+        if (command.joining) settlingUntil = performance.now() + 2500
         playback = command.play
         if (playback.paused && blocked) {
           blocked = false
@@ -314,6 +328,8 @@ export function attach() {
     select()
     panel?.remove()
     document.removeEventListener('fullscreenchange', draw)
+    document.removeEventListener('pointerdown', interaction, true)
+    document.removeEventListener('keydown', interaction, true)
     browser.runtime.onMessage.removeListener(receive)
     delete scope.syncViewReport
   }

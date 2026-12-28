@@ -80,6 +80,7 @@ export default defineBackground(() => {
   let link: Connection | undefined
   let anchor: Play | undefined
   let frame = 0
+  let awaitingSample = false
   let held = false
   let ignored = false
   let status = 'No video found'
@@ -105,6 +106,7 @@ export default defineBackground(() => {
   function detach() {
     if (tab !== undefined) void browser.tabs.sendMessage(tab, { type: 'detach' }).catch(() => {})
     frames.clear()
+    awaitingSample = false
     state.videos = []
     frame = 0
   }
@@ -117,7 +119,7 @@ export default defineBackground(() => {
     state = { ...initial(), error: message }
     void browser.storage.session.remove('session')
   }
-  function apply(force = false) {
+  function apply(force = false, joining = false) {
     if (anchor && state.following)
       void player('apply', {
         play: {
@@ -126,8 +128,12 @@ export default defineBackground(() => {
           at: anchor.at - (link?.offset ?? 0),
         },
         force,
+        joining,
       })
-    else if (isHost() && state.following) void player('sample')
+    else if (isHost() && state.following && state.videos.length && !awaitingSample) {
+      awaitingSample = true
+      void player('sample')
+    }
   }
   function overlay(text = '') {
     void player('overlay', { enabled: state.overlay, text })
@@ -258,19 +264,24 @@ export default defineBackground(() => {
     }
   }
   async function inject(retry = true): Promise<void> {
-    if (tab === undefined || !state.following) return
+    if (tab === undefined || !state.following || !state.connected) return
     const id = tab
     const current = await browser.tabs.get(id)
-    if (current.status !== 'complete' || !current.url?.startsWith('https://') || tab !== id) return
+    if (!current.url?.startsWith('https://') || tab !== id || !state.following) return
     if (media(current.url, '').url !== state.media?.url) return
     try {
       await browser.scripting.executeScript({
         target: { tabId: id, allFrames: true },
+        injectImmediately: true,
         files: ['/player.js'],
       })
     } catch {
       try {
-        await browser.scripting.executeScript({ target: { tabId: id }, files: ['/player.js'] })
+        await browser.scripting.executeScript({
+          target: { tabId: id },
+          injectImmediately: true,
+          files: ['/player.js'],
+        })
       } catch {
         if (id !== tab) return
         if (retry) {
@@ -283,13 +294,12 @@ export default defineBackground(() => {
         return
       }
     }
-    if (id !== tab) return
-    overlay()
-    apply(true)
+    // The player's list event selects the frame before the first sample.
   }
   function connect(create = false) {
     if (!credentials) return
     link?.close()
+    state.connected = false
     state.connecting = true
     link = new Connection(origin, credentials, {
       summary,
@@ -297,10 +307,15 @@ export default defineBackground(() => {
       resync: () => apply(true),
       ready(created) {
         Object.assign(state, { connected: true, connecting: false, error: '' })
-        if (created && state.media) link?.publish('media', state.media)
+        if (created && state.media) {
+          link?.publish('media', state.media)
+          // The relay clears its previous playback snapshot on every media change.
+          if (anchor) link?.publish('play', anchor)
+        }
         report()
         void save()
-        void inject().catch(fail)
+        if (state.videos.length) apply(true, true)
+        else void inject().catch(fail)
       },
       error(message, fatal) {
         if (fatal) return reset(message)
@@ -356,7 +371,7 @@ export default defineBackground(() => {
     await save()
     if (tab !== undefined) {
       const current = await browser.tabs.get(tab)
-      if (current.url === url && current.status === 'complete') await inject()
+      if (current.url === url) await inject()
     }
   }
   function reaction(text: string) {
@@ -443,6 +458,17 @@ export default defineBackground(() => {
         link?.send({ type: 'leave' })
         reset()
         return
+      case 'useTab': {
+        const [selected] = await browser.tabs.query({ active: true, currentWindow: true })
+        if (!selected?.id || !selected.url || media(selected.url, '').url !== state.media?.url)
+          throw Error('Open the same video as the room and try again.')
+        detach()
+        tab = selected.id
+        state.following = true
+        report('Loading')
+        await save()
+        return inject()
+      }
       case 'follow':
         if (m.url && m.url !== state.media?.url) throw Error('The video changed. Check the new link.')
         return follow()
@@ -528,13 +554,14 @@ export default defineBackground(() => {
         frame = id
         state.index = m.index
         overlay()
-        apply(true)
+        apply(true, true)
       }
     }
     if (id !== frame) return
     switch (m.event) {
       case 'play':
         if (!validPlay(m.play)) return
+        awaitingSample = false
         if (state.hostOnly && !isHost()) return apply(true)
         anchor = {
           ...m.play,
@@ -550,7 +577,7 @@ export default defineBackground(() => {
         reaction(m.text)
         break
       case 'resync':
-        apply(true)
+        if (state.videos.length) apply(true)
         break
       case 'media':
         await navigation()
@@ -611,9 +638,17 @@ export default defineBackground(() => {
       void onPlayer(m, sender.frameId ?? 0).catch(fail)
   })
   browser.tabs.onUpdated.addListener((id, info) => {
-    if (id !== tab || !state.following || info.status !== 'complete') return
-    frames.clear()
-    state.videos = []
+    if (id !== tab || !state.following || !state.connected) return
+    if (info.status === 'loading') {
+      frames.clear()
+      awaitingSample = false
+      state.videos = []
+    }
+    if (info.url && info.status !== 'complete') {
+      void inject().catch(fail)
+      return
+    }
+    if (info.status !== 'complete') return
     void navigation()
       .then(() => inject())
       .catch(fail)

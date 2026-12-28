@@ -185,6 +185,18 @@ async function run() {
     'two players',
     (s) => s.members.length === 2 && s.members.every((m) => m.status === 'In sync'),
   )
+  await second.evaluate(() =>
+    document
+      .querySelector('video')
+      .play()
+      .catch(() => {}),
+  )
+  await delay(500)
+  assert.equal((await playback(video)).paused, true, 'A guest autoplayed into a paused room')
+  assert.equal((await playback(second)).paused, true)
+  await second.evaluate(() => {
+    window.times = {}
+  })
   const latency = {}
   for (const event of ['play', 'pause']) {
     const { timestamp } = await playback(video, event)
@@ -249,6 +261,36 @@ async function run() {
     saved.marks[0],
   )
   assert.ok((await guest.send('mute')).muted)
+  await host.send('settings', { locked: true, hostOnly: true, wait: false })
+  const member = await guest.waitFor('lock', (s) => s.locked && s.hostOnly)
+  const retry = await guest.send('retry')
+  assert.equal(retry.connected, false)
+  const rejoined = await guest.waitFor('reconnect', (s) => s.connected && s.locked && !s.connecting)
+  assert.equal(rejoined.id, member.id)
+  assert.equal(rejoined.queue[0].title, 'Finale')
+  await second.evaluate(() => {
+    document.querySelector('video').currentTime = 1
+  })
+  await second.waitForFunction(
+    (t) => Math.abs(document.querySelector('video').currentTime - t) < 0.1,
+    saved.marks[0],
+    { timeout: 5000 },
+  )
+  await host.send('transfer', { id: member.id })
+  await guest.waitFor('host transfer', (s) => s.host === s.id)
+  await guest.send('transfer', { id: member.host })
+  await host.waitFor('host returned', (s) => s.host === s.id)
+  await guest.send('leave')
+  await host.waitFor('guest departure', (s) => s.members.length === 1)
+  await host.send('settings', { locked: false, hostOnly: false, wait: false })
+  await host.waitFor('unlock', (s) => !s.locked)
+  await second.bringToFront()
+  await guest.send('join', { name: 'Sam', password, invite })
+  await guest.waitFor('readmission', (s) => s.connected && s.media?.url === url)
+  const count = guest.context.pages().length
+  await guest.send('useTab')
+  await guest.waitFor('existing tab', (s) => s.following && s.videos.length)
+  assert.equal(guest.context.pages().length, count)
   await host.send('focus')
   console.log('Passed room controls, queue, chat, timing offset and saved moments')
   await host.send('end')
@@ -261,4 +303,3 @@ try {
   await Promise.all(profiles.map((context) => context.close()))
   await rm(extension, { recursive: true, force: true, maxRetries: 3 })
 }
-

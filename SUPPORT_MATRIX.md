@@ -1,6 +1,6 @@
 # Browser and player coverage
 
-The two-profile test uses a generated WebM clip served over local HTTPS. It bypasses the native site permission dialog in a disposable manifest.
+Tests run in two disposable Chromium profiles on the same computer. The fixture uses a generated WebM clip. The public site checks use the deployed relay. Test manifests pre-grant the selected site, so browser permission prompts still need a manual check.
 
 | Browser | Verified | Still to check |
 | --- | --- | --- |
@@ -10,9 +10,11 @@ The two-profile test uses a generated WebM clip served over local HTTPS. It bypa
 
 | Player | Coverage |
 | --- | --- |
-| Standard HTML5 video | Local fixture tested in Chromium |
-| YouTube watch pages, Shorts, and embeds | Player detection, page changes, and ad handling implemented. Live site unverified |
-| Vimeo, Dailymotion, Drive, Twitch VOD | Generic adapter only. Untested |
+| Standard HTML5 video | Local fixture and W3Schools HTML Video page. Paused late join, play, pause, seek, and speed changes passed |
+| YouTube watch page | Public Big Buck Bunny video. Paused late join, play, pause, seek, and speed changes passed |
+| YouTube Shorts, ads, and embeds | Untested |
+| Vimeo | Human verification prevented playback testing |
+| Dailymotion, Drive, Twitch VOD | Generic adapter only. Untested |
 | Twitch and YouTube live | Untested. Different live windows can prevent matching positions |
 | Netflix and Prime Video | Untested. Protected players may reject controls |
 

@@ -23,7 +23,7 @@ Leave the relay running. Open two browser profiles and install the same build in
 
 1. Open a public HTTPS video. Click SyncView, choose a nickname, and select **Start watching together**. You can set a room password first.
 2. Share the invite privately. Send any password separately. The address and title of your page go to the room, so avoid pages with access tokens or personal information.
-3. In the second profile, open the invite and click SyncView, or paste the invite into **I have an invite**. Check the destination before opening the video.
+3. In the second profile, open the invite and click SyncView, or paste the invite into **I have an invite**. Check the destination before opening the video. If you already have the same video open, paste the invite there and choose **Use this tab once** to skip a permanent site grant.
 4. Select **Resync me** or press **Alt+Shift+Y** if playback drifts. Change the shortcut in your browser if another extension uses it.
 
 Use **I’m ready** to check who has settled in. **Go to video** brings your player back into focus. Under **Playback tools**, replay ten seconds, save up to ten moments for this video, or adjust your personal timing by up to two minutes. Jumping to a saved moment moves the whole room. The saved list stays private.
@@ -53,6 +53,8 @@ pnpm audit
 ```
 
 The browser test runs two disposable Chromium profiles. It generates its own video, grants only the fixture site in a temporary copy of the extension, and checks control latency, drift, seeking, speed, chat, and queue changes. It uses PowerShell 7 on Windows or OpenSSL on Linux for a temporary test certificate.
+
+After building the shared preview, run `node tests/sites.mjs youtube` or `node tests/sites.mjs html` for optional tests against public video pages. These tests contact the video site and the configured relay. They use disposable profiles with access to the test site.
 
 See [browser and site coverage](SUPPORT_MATRIX.md) before relying on a player. Report bugs with browser version, site, and steps to reproduce. Leave invites, credentials, and private URLs out of reports.
 

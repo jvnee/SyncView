@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser'
+import { media } from '../../lib/protocol'
 import type { State } from '../../lib/types'
 
 const el = (id: string) => document.getElementById(id)!
@@ -33,6 +34,7 @@ let pending = false
 let version = 0
 let page = ''
 let site = ''
+let currentVideo = ''
 const inviteBase = browser.runtime.getManifest().homepage_url + 'j/'
 let dismiss: number
 const allSites = { origins: ['https://*/*'] }
@@ -160,6 +162,7 @@ function render(next: State) {
   )
   set('title', state.media?.title || 'Waiting for a video')
   el('destination').hidden = state.following || !state.media
+  el('useTab').hidden = !currentVideo || currentVideo !== state.media?.url
   el('resync').hidden = !state.following
   button('resync').disabled = !state.connected
   button('follow').disabled = !state.connected
@@ -325,6 +328,7 @@ el('welcome').onsubmit = async (event) => {
   if (ok && create && state.invite) await copy()
 }
 el('copy').onclick = copy
+el('useTab').onclick = () => send('useTab')
 el('retry').onclick = () => send('retry')
 el('continue').onclick = () => send('continue')
 el('resync').onclick = async () => {
@@ -434,6 +438,11 @@ el('settings').onclick = () => {
 async function init() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true }).catch(() => [])
   const url = tab?.url || ''
+  try {
+    currentVideo = media(url, '').url
+  } catch {
+    currentVideo = ''
+  }
   site = hostname(url)
   page = site ? tab?.title || site : ''
   const shortcuts = await browser.commands.getAll().catch(() => [])
