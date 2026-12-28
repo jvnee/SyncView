@@ -1,0 +1,326 @@
+import { browser } from 'wxt/browser'
+import { correction, isEcho } from './lib/sync'
+import type { Play as Playback } from './lib/types'
+
+type Command =
+  | { type: 'apply', play: Playback, force: boolean }
+  | { type: 'hold', paused: boolean }
+  | { type: 'highlight' | 'pick', index: number }
+  | { type: 'overlay', enabled: boolean, text: string }
+  | { type: 'report' | 'sample' | 'detach' }
+
+function mediaId() {
+  const url = new URL(location.href)
+  return url.pathname + (url.searchParams.get('v') ?? url.search)
+}
+
+function visibleScore(video: HTMLVideoElement) {
+  const rect = video.getBoundingClientRect()
+  const width = Math.max(0, Math.min(rect.right, innerWidth) - Math.max(0, rect.left))
+  const height = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(0, rect.top))
+  return width * height * (video.paused ? 1 : 2)
+}
+
+function highlight(video: HTMLVideoElement) {
+  const { top, left, width, height } = video.getBoundingClientRect()
+  const frame = document.createElement('div')
+  frame.style.cssText = `position:fixed;pointer-events:none;z-index:2147483647;box-shadow:inset 0 0 0 4px #39dfbf;top:${top}px;left:${left}px;width:${width}px;height:${height}px`
+  document.documentElement.append(frame)
+  window.setTimeout(() => frame.remove(), 1300)
+}
+
+export function attach() {
+  const scope = globalThis as typeof globalThis & { syncViewReport?: () => void }
+  if (scope.syncViewReport) return scope.syncViewReport()
+  let video: HTMLVideoElement | undefined
+  let videos: HTMLVideoElement[] = []
+  let playback: Playback | undefined
+  let applied: Playback | undefined
+  let blocked = false
+  let ad = false
+  let buffering = false
+  let pendingSample = false
+  let status = ''
+  let currentMedia = mediaId()
+  let pinned = false
+  let listeners = new AbortController()
+  let overlay = false
+  let message = ''
+  let panel: HTMLElement | undefined
+  let disposed = false
+  let waitingTimer = 0
+
+  function send(event: string, data = {}) {
+    if (disposed) return
+    try {
+      void browser.runtime.sendMessage({ type: 'player', event, ...data }).catch(() => {
+        if (!browser.runtime.id) detach()
+      })
+    } catch {
+      detach()
+    }
+  }
+
+  function draw() {
+    panel?.remove()
+    if (!overlay && !blocked) return
+    panel = document.createElement('div')
+    panel.style.cssText = 'all:initial;position:fixed;right:16px;bottom:68px;z-index:2147483647;max-width:90vw'
+    const root = panel.attachShadow({ mode: 'closed' })
+    const strip = document.createElement('div')
+    strip.style.cssText = 'font:14px system-ui;color:white;background:#152625;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-radius:12px;overflow-wrap:anywhere'
+    strip.textContent = blocked ? 'SyncView' : (message || status).slice(0, 100)
+    root.append(strip)
+    function button(label: string, action: () => void) {
+      const button = document.createElement('button')
+      button.style.cssText = 'cursor:pointer;border:none;border-radius:6px;background:#d6fff3;color:#112624;padding:7px 10px;font:600 14px system-ui'
+      button.textContent = label
+      button.onclick = event => {
+        if (event.isTrusted) action()
+      }
+      strip.append(button)
+    }
+    if (blocked) button('Click to join playback', () => {
+      blocked = false
+      apply(true)
+      update()
+    })
+    else {
+      button('Resync me', () => send('resync'))
+      for (const text of ['👍', '❤️', '😂']) button(text, () => send('reaction', { text }))
+      button('Hide', () => { overlay = false; draw() })
+    }
+    const container = document.fullscreenElement || document.documentElement
+    container.append(panel)
+  }
+
+  function update(force = false) {
+    const next = !video ? 'No video found' : ad ? 'In an ad' : blocked ?
+      'Click to join playback' : buffering ? 'Buffering' : 'In sync'
+    if (!force && next === status) return
+    status = next
+    send('status', { status })
+    draw()
+  }
+
+  function report() {
+    send('list', {
+      videos: videos.map((v, i) => 'Video ' + (i + 1) +
+        (v.videoWidth ? ' · ' + v.videoWidth + '×' + v.videoHeight : '') +
+        (v.paused ? '' : ' · Playing')),
+      index: video ? videos.indexOf(video) : -1,
+    })
+    update(true)
+  }
+
+  function snapshot(v: HTMLVideoElement): Playback {
+    return { time: v.currentTime, rate: v.playbackRate, paused: v.paused, at: Date.now() }
+  }
+
+  function sample() {
+    pendingSample = !video || !video.readyState || ad
+    if (!video || pendingSample) return
+    const play = snapshot(video)
+    if (playback) play.rate = playback.rate
+    send('play', { play })
+  }
+
+  function apply(force: boolean) {
+    const v = video
+    const p = playback
+    if (!v || !p || !v.readyState || ad || blocked) return
+    const now = Date.now()
+    const { rate, seek } = correction(p, v.currentTime, now, force)
+    let target = seek ?? v.currentTime
+    if (v.seekable.length) {
+      target = Math.max(v.seekable.start(0), Math.min(target, v.seekable.end(v.seekable.length - 1)))
+    } else if (Number.isFinite(v.duration)) target = Math.min(target, v.duration)
+    applied = { time: target, rate, paused: p.paused, at: now }
+    if (seek !== undefined && Math.abs(target - v.currentTime) >= 0.06) v.currentTime = target
+    if (Math.abs(v.playbackRate - rate) >= 0.001) {
+      try { v.playbackRate = rate } catch { applied.rate = v.playbackRate }
+    }
+    if (p.paused) v.pause()
+    else if (v.paused) {
+      void v.play().catch(error => {
+        if (disposed || video !== v || p !== playback || error.name !== 'NotAllowedError') return
+        blocked = true
+        update()
+      })
+    }
+  }
+
+  function checkAd() {
+    const showing = !!video?.closest('.ad-showing, .ad-interrupting')
+    if (showing === ad) return
+    ad = showing
+    buffering = false
+    update()
+    if (!ad) {
+      if (pendingSample) sample()
+      else send('resync')
+    }
+  }
+
+  function control(event: Event) {
+    checkAd()
+    if (!video || ad || !video.readyState) return
+    const play = snapshot(video)
+    if (isEcho(event.type, play, applied)) return
+    if (event.type !== 'ratechange' && playback) {
+      play.rate = playback.rate
+      if (play.rate !== video.playbackRate) video.playbackRate = play.rate
+    }
+    playback = undefined
+    applied = play
+    blocked = false
+    update()
+    send('play', { play })
+  }
+
+  function select(next?: HTMLVideoElement) {
+    listeners.abort()
+    listeners = new AbortController()
+    window.clearTimeout(waitingTimer)
+    if (video && playback && applied && !ad && applied.rate !== playback.rate) {
+      video.playbackRate = playback.rate
+    }
+    video = next
+    ad = !!next?.closest('.ad-showing, .ad-interrupting')
+    blocked = buffering = false
+    applied = undefined
+    if (!next) return
+    const options = { signal: listeners.signal }
+    for (const event of ['play', 'pause', 'seeked', 'ratechange']) {
+      next.addEventListener(event, control, options)
+    }
+    next.addEventListener('waiting', () => {
+      window.clearTimeout(waitingTimer)
+      waitingTimer = window.setTimeout(() => {
+        if (next.readyState >= 3 || ad || next.paused) return
+        buffering = true
+        update()
+      }, 350)
+    }, options)
+    for (const event of ['playing', 'canplay', 'ended']) {
+      next.addEventListener(event, () => {
+        buffering = false
+        update()
+      }, options)
+    }
+    function ready() {
+      checkAd()
+      if (pendingSample) sample()
+      else if (playback) apply(true)
+      else send('resync')
+    }
+    next.addEventListener('loadedmetadata', ready, options)
+    if (next.readyState) ready()
+  }
+
+  const found = new Set<HTMLVideoElement>()
+  const observer = new MutationObserver(records => {
+    const before = found.size
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node instanceof Element && node !== panel && node.isConnected) scan(node)
+      }
+    }
+    if (before !== found.size || videos.some(v => !v.isConnected)) refresh()
+  })
+
+  function scan(root: Document | Element | ShadowRoot) {
+    if (!(root instanceof Element)) observer.observe(root, { subtree: true, childList: true })
+    if (root instanceof HTMLVideoElement) found.add(root)
+    if (root instanceof Element && root.shadowRoot) scan(root.shadowRoot)
+    for (const node of root.querySelectorAll('*')) {
+      if (node instanceof HTMLVideoElement) found.add(node)
+      if (node.shadowRoot) scan(node.shadowRoot)
+    }
+  }
+
+  function refresh() {
+    for (const v of found) if (!v.isConnected) found.delete(v)
+    videos = Array.from(found).slice(0, 32)
+    const next = pinned && video?.isConnected ? video : videos.reduce<HTMLVideoElement | undefined>(
+      (best, v) => !best || visibleScore(v) > visibleScore(best) ? v : best, undefined)
+    if (next !== video) select(next)
+    report()
+  }
+
+  function receive(command: Command) {
+    switch (command.type) {
+      case 'detach': detach(); break
+      case 'highlight':
+        if (videos[command.index]) highlight(videos[command.index]!)
+        break
+      case 'pick':
+        if (videos[command.index]) {
+          pinned = true
+          select(videos[command.index])
+          report()
+        }
+        break
+      case 'overlay':
+        overlay = command.enabled
+        message = command.text
+        draw()
+        break
+      case 'report': report(); break
+      case 'sample': sample(); break
+      case 'hold':
+        if (video && !ad && video.paused !== command.paused) {
+          const held = video
+          if (command.paused) held.pause()
+          else void held.play().catch(() => {
+            if (held !== video || disposed) return
+            playback = { ...snapshot(held), paused: false }
+            blocked = true
+            update()
+          })
+        }
+        break
+      case 'apply':
+        playback = command.play
+        if (playback.paused && blocked) {
+          blocked = false
+          update()
+        }
+        apply(command.force)
+        break
+    }
+  }
+
+  const timer = window.setInterval(() => {
+    if (currentMedia !== mediaId()) {
+      currentMedia = mediaId()
+      playback = undefined
+      pinned = false
+      send('media')
+      refresh()
+    }
+    checkAd()
+    if (videos.length > 1 && !pinned && video) {
+      const score = visibleScore(video)
+      if (videos.some(v => v !== video && visibleScore(v) > score)) refresh()
+    }
+    if (!buffering && !video?.seeking && !video?.ended) apply(false)
+  }, 1500)
+
+  function detach() {
+    disposed = true
+    window.clearInterval(timer)
+    observer.disconnect()
+    select()
+    panel?.remove()
+    document.removeEventListener('fullscreenchange', draw)
+    browser.runtime.onMessage.removeListener(receive)
+    delete scope.syncViewReport
+  }
+
+  scope.syncViewReport = report
+  browser.runtime.onMessage.addListener(receive)
+  document.addEventListener('fullscreenchange', draw)
+  scan(document)
+  refresh()
+}

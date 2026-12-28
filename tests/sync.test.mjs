@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { correction, expectedTime, isEcho } from '../lib/sync.ts'
+
+const play = { time: 12, rate: 1.5, paused: false, at: 1000 }
+
+test('projects a remote playback sample onto the local clock', () => {
+  assert.equal(expectedTime(play, 3000), 15)
+  assert.equal(expectedTime({ ...play, paused: true }, 3000), 12)
+  assert.equal(expectedTime(play, 950), 12)
+})
+
+test('gently catches up or slows down and restores the original speed', () => {
+  assert.ok(correction(play, 14.6, 3000).rate > play.rate)
+  assert.ok(correction(play, 15.4, 3000).rate < play.rate)
+  assert.deepEqual(correction(play, 15.05, 3000), { rate: 1.5 })
+  assert.deepEqual(correction(play, 11, 3000), { rate: 1.5, seek: 15 })
+})
+
+test('manual resync and paused playback correct even small gaps', () => {
+  assert.equal(correction(play, 14.8, 3000, true).seek, 15)
+  assert.equal(correction({ ...play, paused: true }, 11.8, 3000).seek, 12)
+})
+
+test('remote controls and drift nudges do not bounce back to the room', () => {
+  const current = { ...play, time: 12.3, at: 1200, rate: 1.56 }
+  const applied = { ...play, rate: 1.56 }
+  for (const event of ['play', 'ratechange', 'seeked']) {
+    assert.equal(isEcho(event, current, applied), true)
+  }
+  assert.equal(isEcho('pause', { ...current, paused: true }, applied), false)
+  assert.equal(isEcho('seeked', { ...current, time: 50 }, applied), false)
+  assert.equal(isEcho('ratechange', { ...current, rate: 1 }, applied), false)
+  assert.equal(isEcho('seeked', current, undefined), false)
+})
