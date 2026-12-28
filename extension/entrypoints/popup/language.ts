@@ -1,10 +1,10 @@
 const translations: Record<string, [string, string, string, string]> = {
-  Connect: ['اتصال', 'Conectar', 'Se connecter', 'Verbinden'],
-  'Connect by name': [
-    'الاتصال بالاسم',
-    'Conectar por nombre',
-    'Connexion par nom',
-    'Über Namen verbinden',
+  'Create room': ['إنشاء غرفة', 'Crear sala', 'Créer un salon', 'Raum erstellen'],
+  'Create or join a room': [
+    'أنشئ غرفة أو انضم إليها',
+    'Crea una sala o únete',
+    'Créer ou rejoindre un salon',
+    'Raum erstellen oder beitreten',
   ],
   'Room name (optional)': [
     'اسم الغرفة (اختياري)',
@@ -30,11 +30,23 @@ const translations: Record<string, [string, string, string, string]> = {
     'Utilisez au moins 8 caractères.',
     'Verwende mindestens 8 Zeichen.',
   ],
-  'Connect to this room?': [
-    'هل تريد الانضمام؟',
-    '¿Conectar a esta sala ?',
-    'Rejoindre ce salon ?',
-    'Diesem Raum beitreten?',
+  'That room already exists. Choose Join room.': [
+    'الغرفة موجودة بالفعل. اختر الانضمام.',
+    'Esa sala ya existe. Elige Entrar.',
+    'Ce salon existe déjà. Choisissez Rejoindre.',
+    'Den Raum gibt es schon. Wähle Beitreten.',
+  ],
+  'Room not found. Check the name or ask the host to create it.': [
+    'لم نجد الغرفة. تحقق من الاسم أو اطلب من المضيف إنشاءها.',
+    'No se encontró la sala. Revisa el nombre o pide al anfitrión que la cree.',
+    'Salon introuvable. Vérifiez son nom ou demandez à l’hôte de le créer.',
+    'Raum nicht gefunden. Prüfe den Namen oder bitte den Gastgeber, ihn zu erstellen.',
+  ],
+  'Incorrect room password. Try again.': [
+    'كلمة مرور الغرفة غير صحيحة. حاول مجددًا.',
+    'Contraseña incorrecta. Inténtalo de nuevo.',
+    'Mot de passe incorrect. Réessayez.',
+    'Falsches Raumpasswort. Versuche es erneut.',
   ],
   'Auto-share videos': [
     'مشاركة الفيديو تلقائيًا',
@@ -54,11 +66,11 @@ const translations: Record<string, [string, string, string, string]> = {
     'Détecter les lecteurs intégrés',
     'Eingebettete Player suchen',
   ],
-  'Use the same name and password to meet here. If the room is new, you’ll host it.': [
-    'استخدموا نفس اسم الغرفة وكلمة المرور. أول من يدخل يستضيف الغرفة.',
-    'Usad el mismo nombre y contraseña. Quien entra primero será el anfitrión.',
-    'Utilisez le même nom et le même mot de passe. La première personne à entrer devient l’hôte.',
-    'Nutzt denselben Raumnamen und dasselbe Passwort. Wer zuerst kommt, wird Gastgeber.',
+  'Create the room first. Friends can join with the same room name and password.': [
+    'أنشئ الغرفة أولًا. يمكن لأصدقائك الانضمام باسم الغرفة وكلمة المرور نفسيهما.',
+    'Primero crea la sala. Tus amigos pueden entrar con el mismo nombre de sala y contraseña.',
+    'Créez le salon. Vos amis peuvent le rejoindre avec le même nom de salon et le même mot de passe.',
+    'Erstelle zuerst den Raum. Freunde können mit demselben Raumnamen und Passwort beitreten.',
   ],
   'Incorrect password or invite. Check both and try again.': [
     'تحقق من كلمة المرور ورابط الدعوة.',

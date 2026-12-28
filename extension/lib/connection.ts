@@ -65,7 +65,7 @@ export class Connection {
     this.keys = senderKeys(credentials.key)
   }
 
-  connect(create: boolean | 'connect' = false, opening?: WebSocket) {
+  connect(create = false, opening?: WebSocket) {
     this.close()
     this.rtt = Infinity
     const { auth, room, token } = this.credentials
@@ -81,7 +81,7 @@ export class Connection {
       if (ws !== this.socket || ws.readyState !== WebSocket.OPEN) return
       ws.send(
         JSON.stringify({
-          type: create === 'connect' ? 'connect' : create ? 'start' : 'join',
+          type: create ? 'start' : 'join',
           auth,
           token,
         }),

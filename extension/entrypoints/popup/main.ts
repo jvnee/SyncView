@@ -124,7 +124,7 @@ async function send(action: string, data: Record<string, unknown> = {}) {
   if (pending) return false
   const current = ++version
   pending = action !== 'state'
-  if (pending) button('connect').disabled = true
+  if (pending) button('joinNamed').disabled = button('connect').disabled = true
   try {
     const next: State = await browser.runtime.sendMessage({ type: 'ui', action, ...data })
     if (current !== version) return false
@@ -138,7 +138,7 @@ async function send(action: string, data: Record<string, unknown> = {}) {
   } finally {
     if (current === version) {
       pending = false
-      button('connect').disabled = !!state?.connecting
+      button('joinNamed').disabled = button('connect').disabled = !!state?.connecting
     }
   }
 }
@@ -162,12 +162,16 @@ function screens() {
   field('link').required = joining
   set('mode', joining ? 'Start a room instead' : 'I have an invite')
   const named = !joining && !!field('roomName').value.trim()
+  button('joinNamed').hidden = !named
+  el('origin').hidden = named && !publicVideo(currentVideo)
+  el('password-summary').hidden = named
+  if (named) (el('protection') as HTMLDetailsElement).open = true
   field('password').setAttribute('aria-required', String(named))
   set('password-label', named ? 'Password (8 characters or more)' : 'Password (optional)')
   if (named) {
-    set('page-title', 'Connect by name')
-    set('intro', 'Use the same name and password to meet here. If the room is new, you’ll host it.')
-    set('connect', 'Connect')
+    set('page-title', 'Create or join a room')
+    set('intro', 'Create the room first. Friends can join with the same room name and password.')
+    set('connect', 'Create room')
     return
   }
   if (joining)
@@ -303,8 +307,10 @@ function render(next: State) {
     options = false
     el('fallback').hidden = true
     for (const id of ['manual', 'message', 'url', 'new-password', 'password']) field(id).value = ''
-    if (failedJoin && state.roomName) field('roomName').value = state.roomName
-    else if (failedJoin) field('link').value = state.invite
+    if (failedJoin && state.roomName) {
+      field('roomName').value = state.roomName
+      ;(el('protection') as HTMLDetailsElement).open = true
+    } else if (failedJoin) field('link').value = state.invite
     else if (next.invite) field('link').value = ''
     tabs[0]?.click()
   }
@@ -324,7 +330,7 @@ function render(next: State) {
     })
   }
   state = next
-  button('connect').disabled = pending || state.connecting
+  button('joinNamed').disabled = button('connect').disabled = pending || state.connecting
   if (changedRoom) personal()
   screens()
   const host = !!state.id && state.id === state.host
@@ -585,16 +591,14 @@ el('mode').onclick = () => {
   screens()
   field(joining ? 'link' : 'name').focus()
 }
-field('roomName').oninput = () => {
-  if (field('roomName').value.trim()) (el('protection') as HTMLDetailsElement).open = true
-  screens()
-}
+field('roomName').oninput = screens
+el('welcome').oninput = () => set('error', '')
 el('welcome').onsubmit = async (event) => {
   event.preventDefault()
-  const create = !joining
+  const byInvite = joining
   const name = field('name').value.trim() || 'Guest'
   const password = field('password').value
-  const roomName = create ? field('roomName').value.trim() : ''
+  const roomName = !byInvite ? field('roomName').value.trim() : ''
   if (roomName) {
     if (password.trim().length < 8) {
       ;(el('protection') as HTMLDetailsElement).open = true
@@ -607,9 +611,10 @@ el('welcome').onsubmit = async (event) => {
       field('password').focus()
       return
     }
+    if (event.submitter !== button('joinNamed')) return void send('start', { name, password, roomName })
     return confirmAction(
-      'Connect to this room?',
-      'Connect',
+      'Join this room?',
+      'Join room',
       () => send('join', { name, password, roomName }),
       roomName +
         ' · ' +
@@ -618,7 +623,7 @@ el('welcome').onsubmit = async (event) => {
   }
   const raw = field('link').value.trim()
   const invite = /^[\w-]{22}#[\w-]{43}$/.test(raw) ? inviteBase + raw : raw
-  if (!create)
+  if (byInvite)
     return confirmAction(
       'Join this room?',
       'Join room',

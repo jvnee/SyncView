@@ -7,7 +7,7 @@
 
 ## Watch together
 
-For a named room, enter your nickname, a room name and a password of at least eight characters. Choose **Connect**. The first person hosts. Friends enter the same room name and password. Use a fresh password each time you reuse a name.
+For a named room, enter your nickname, a room name and a password of at least eight characters. Choose **Create room**. Friends enter the same room name and password, then choose **Join room**. You can create the room before opening a video. Use a fresh password each time you reuse a name.
 
 For a private invite link, leave the room name blank.
 

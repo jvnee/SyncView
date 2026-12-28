@@ -44,13 +44,16 @@
           >Invite link or code<input id="link" spellcheck="false" autocapitalize="none"
         /></label>
         <details id="protection">
-          <summary>Room password</summary>
+          <summary id="password-summary">Room password</summary>
           <label
             ><span id="password-label">Password (optional)</span
             ><input id="password" type="password" autocomplete="new-password" maxlength="128"
           /></label>
         </details>
-        <button class="primary" id="connect">Start watching together</button>
+        <div class="row">
+          <button class="primary" id="connect">Start watching together</button>
+          <button id="joinNamed" hidden>Join room</button>
+        </div>
       </form>
       <button id="mode">I have an invite</button>
     </main>

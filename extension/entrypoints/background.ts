@@ -141,7 +141,6 @@ export default defineBackground(() => {
   let ignored = false
   let status = 'No video found'
   let starting = false
-  let pendingVideo: { id: number; item: Media } | undefined
   const frames = new Map<number, string[]>()
   const isHost = () => !!state.id && state.host === state.id
   // A worker restart can show the last known names while the socket reconnects.
@@ -188,7 +187,6 @@ export default defineBackground(() => {
     link?.close()
     detach()
     tab = credentials = link = anchor = undefined
-    pendingVideo = undefined
     held = ignored = false
     status = 'No video found'
     state = { ...initial(), auto: state.auto, autoShare: state.autoShare, error: message }
@@ -446,7 +444,9 @@ export default defineBackground(() => {
     }
     // The player's list event selects the frame before the first sample.
   }
-  function connect(create: boolean | 'connect' = false, opening?: WebSocket) {
+  let creatingRoom = false
+  function connect(create = false, opening?: WebSocket) {
+    creatingRoom = create
     if (!credentials) return
     link?.close()
     state.connected = false
@@ -470,12 +470,6 @@ export default defineBackground(() => {
       ready(created) {
         forget()
         Object.assign(state, { connected: true, connecting: false, error: '' })
-        if (created && pendingVideo && !state.media) {
-          tab = pendingVideo.id
-          state.media = pendingVideo.item
-          state.following = true
-        }
-        pendingVideo = undefined
         if (created && state.media) {
           link?.publish('media', state.media)
           // The relay clears its previous playback snapshot on every media change.
@@ -488,6 +482,14 @@ export default defineBackground(() => {
         else void inject().catch(fail)
       },
       error(message, fatal) {
+        if (state.roomName && !state.id) {
+          if (message === 'Room already exists.')
+            return reset('That room already exists. Choose Join room.')
+          if (message === 'Room has ended.')
+            return reset('Room not found. Check the name or ask the host to create it.')
+          if (message === 'Check your invite and password.')
+            return reset('Incorrect room password. Try again.')
+        }
         if (
           fatal ||
           message === 'Check your invite and password.' ||
@@ -522,15 +524,15 @@ export default defineBackground(() => {
       const { room, secret } = parseInvite(invite, origin)
       const name = m.name.trim().slice(0, 24) || 'Guest'
       const selected =
-        (create || roomName) && !reuse
-          ? (await browser.tabs.query({ active: true, currentWindow: true }))[0]
-          : null
+        create && !reuse ? (await browser.tabs.query({ active: true, currentWindow: true }))[0] : null
       const current = selected
         ? roomName && (!state.autoShare || !publicVideo(selected.url ?? ''))
           ? null
           : media(selected.url ?? '', selected.title ?? 'Video')
-        : state.media
-      if (create && !current) throw Error('Open a video first.')
+        : reuse
+          ? state.media
+          : null
+      if (create && !roomName && !current) throw Error('Open a video first.')
       const id = selected?.id ?? tab
       // The handshake and password derivation are independent. Send credentials only after both finish.
       const opening = roomSocket(origin, room)
@@ -541,19 +543,16 @@ export default defineBackground(() => {
       if (reuse) link?.send({ type: 'end' })
       reset('', true)
       credentials = { room, token: random(), ...keys }
-      tab = create ? id : undefined
+      tab = create && current ? id : undefined
       Object.assign(state, {
         invite,
         roomName,
         name,
         passwordSet: !!m.password,
-        following: create,
+        following: create && !!current,
         media: create ? current : null,
       })
-      connect(roomName ? 'connect' : create, opening)
-      if (roomName && selected?.id && current) {
-        pendingVideo = { id: selected.id, item: current }
-      }
+      connect(create, opening)
     } finally {
       starting = false
     }
@@ -799,7 +798,7 @@ export default defineBackground(() => {
         if (!state.invite) await start(m, m.action === 'start')
         return
       case 'retry':
-        connect(!state.id && state.roomName ? 'connect' : !state.id && state.following)
+        connect(!state.id && creatingRoom)
         return
       case 'leave':
         if (!state.revoked && state.connected && !isHost() && credentials && state.media) {
