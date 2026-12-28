@@ -3,6 +3,7 @@ import { open, seal, senderKeys, type Kind, type Packet } from './protocol'
 export type Credentials = { room: string; auth: string; key: string; token: string }
 export type Summary = {
   host: string
+  cohosts?: string[]
   approval?: boolean
   handoff?: boolean
   revoked?: boolean

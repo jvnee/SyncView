@@ -29,6 +29,7 @@ export interface State {
   media: Media | null
   id: string
   host: string
+  cohosts?: string[]
   members: Member[]
   locked: boolean
   hostOnly: boolean

@@ -72,6 +72,7 @@ type Action = {
   handoff: boolean
   accept: boolean
   points: number[]
+  enabled?: boolean
   member?: string
   action: string
   event: string
@@ -154,6 +155,7 @@ export default defineBackground(() => {
     savedRoster = key
     void browser.storage.session.set({ roster })
   }
+  const manages = (id = state.id) => !!id && (id === state.host || !!state.cohosts?.includes(id))
   const save = () =>
     credentials &&
     browser.storage.session.set({
@@ -207,7 +209,7 @@ export default defineBackground(() => {
         force,
         joining,
       })
-    else if (isHost() && state.following && state.videos.length && !awaitingSample) {
+    else if (manages() && state.following && state.videos.length && !awaitingSample) {
       awaitingSample = true
       void player('sample')
     }
@@ -286,13 +288,17 @@ export default defineBackground(() => {
         if (old && !room.members.includes(offline))
           members.push({ ...old, status: 'Disconnected', ready: false })
       }
-    if (host !== state.id) {
+    const cohosts = Array.isArray(room.cohosts)
+      ? room.cohosts.filter((id) => room.members.includes(id) && id !== host)
+      : []
+    if (host !== state.id && !cohosts.includes(state.id)) {
       state.requests = []
       badge()
     }
     delete state.waitingCode
     Object.assign(state, {
       host,
+      cohosts,
       locked,
       hostOnly,
       wait,
@@ -350,7 +356,7 @@ export default defineBackground(() => {
   }
   function jump(time: number) {
     if (!anchor || !state.following || !state.connected) return
-    if (state.hostOnly && !isHost()) throw Error('Only the host can move the room.')
+    if (state.hostOnly && !manages()) throw Error('Only hosts can move the room.')
     anchor = { ...anchor, time: Math.max(0, time), at: Date.now() + (link?.offset ?? 0) }
     link?.publish('play', anchor)
     apply(true)
@@ -360,7 +366,7 @@ export default defineBackground(() => {
     if (!member && !snapshot) return
     if (
       !snapshot &&
-      sender !== state.host &&
+      !manages(sender) &&
       (kind === 'media' || kind === 'queue' || (kind === 'play' && state.hostOnly))
     )
       return
@@ -482,7 +488,11 @@ export default defineBackground(() => {
         else void inject().catch(fail)
       },
       error(message, fatal) {
-        if (fatal || message === 'Check your invite and password.') {
+        if (
+          fatal ||
+          message === 'Check your invite and password.' ||
+          message === 'You were removed from the room.'
+        ) {
           if (message === 'Check your invite and password.')
             message = state.passwordSet
               ? 'Incorrect password or invite. Check both and try again.'
@@ -701,12 +711,15 @@ export default defineBackground(() => {
         }
         return
       case 'policy':
+        if (!isHost()) return
         link?.send({ type: 'policy', approval: m.approval, handoff: m.handoff })
         return
       case 'decide':
+        if (!manages()) return
         link?.send({ type: 'decide', id: m.id, accept: m.accept })
         return
       case 'revoke':
+        if (!isHost()) return
         link?.send({ type: 'revoke' })
         return
       case 'restoreMarks':
@@ -888,12 +901,23 @@ export default defineBackground(() => {
         chat(state.name, m.text)
         return
     }
-    if (!isHost()) return
+    if (!manages()) return
+    if (m.action === 'kick') {
+      if (!state.connected) throw Error('Reconnect to manage guests.')
+      if (m.id === state.host || (!isHost() && manages(m.id)))
+        throw Error('You cannot remove this person.')
+      link?.send({ type: 'kick', id: m.id })
+      return
+    }
+    if (!isHost() && !['share', 'enqueue', 'first', 'next', 'remove'].includes(m.action)) return
     switch (m.action) {
+      case 'cohost':
+        link?.send({ type: 'cohost', id: m.id, enabled: m.enabled })
+        return
       case 'share': {
         const session = link
         const [selected] = await browser.tabs.query({ active: true, currentWindow: true })
-        if (!selected?.id || !selected.url || session !== link || !isHost() || !state.connected)
+        if (!selected?.id || !selected.url || session !== link || !manages() || !state.connected)
           throw Error('Reconnect and choose a video tab.')
         const item = media(selected.url, selected.title || 'Video')
         if (item.url !== m.url || item.url.startsWith(origin + '/j/'))
@@ -996,7 +1020,7 @@ export default defineBackground(() => {
       case 'play':
         if (state.away || !validPlay(m.play)) return
         awaitingSample = false
-        if (state.hostOnly && !isHost()) return apply(true)
+        if (state.hostOnly && !manages()) return apply(true)
         anchor = {
           ...m.play,
           time: Math.max(0, m.play.time - state.adjustment),

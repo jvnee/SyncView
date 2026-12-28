@@ -27,7 +27,9 @@ Everyone needs the extension and access to the video. Each browser streams direc
 
 Under **Settings**, turn on **Up next** in Appearance to share a queue. In Chat, you can let incoming messages appear over a fullscreen video. Use this only on sites you trust. The page may see what you type.
 
-Under **Host controls**, you can approve new guests, lock the room or limit playback controls to yourself. Guest approval and automatic host handoff are off by default. **Revoke invite** keeps current viewers connected and stops anyone new from joining. Use the menu beside a name to transfer hosting.
+Under **Host controls**, you can approve new guests, lock the room or limit playback controls to yourself. Guest approval and automatic host handoff are off by default. **Revoke invite** keeps current viewers connected and stops anyone new from joining. Open the **···** menu beside a name in **People** to assign a co-host, transfer hosting or kick someone.
+
+Co-hosts can share videos, control playback, manage the queue, review join requests and kick guests. Only the host can remove co-hosts, change roles, edit room settings or end the room. Kicking someone turns on guest approval. Anyone with the invite can ask to come back. Verify their guest code before approving.
 
 ## Installation
 

@@ -314,11 +314,13 @@
             instead.
           </p>
           <label class="toggle">Lock room<input type="checkbox" id="locked" /></label>
-          <label class="toggle">Only I control playback<input type="checkbox" id="hostOnly" /></label>
+          <label class="toggle"
+            >Only hosts control playback<input type="checkbox" id="hostOnly"
+          /></label>
           <label class="toggle">Wait for buffering<input type="checkbox" id="wait" /></label>
           <p>The room pauses for detected YouTube ads automatically.</p>
           <details>
-            <summary id="rotate-label">Change password or remove someone</summary>
+            <summary id="rotate-label">Replace room and password</summary>
             <p>
               The old invite will expire and everyone else will disconnect. Send the new link only to
               people you want back.
@@ -342,6 +344,11 @@
         ><a id="privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
       </footer>
     </main>
+    <dialog id="member-actions" aria-labelledby="selected-member">
+      <h2><bdi id="selected-member"></bdi></h2>
+      <div id="member-buttons"></div>
+      <form method="dialog"><button autofocus>Cancel</button></form>
+    </dialog>
     <dialog id="confirm" aria-labelledby="question" aria-describedby="consequence">
       <h2 id="question"></h2>
       <p id="consequence"></p>

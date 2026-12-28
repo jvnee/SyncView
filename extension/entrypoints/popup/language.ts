@@ -279,6 +279,63 @@ const translations: Record<string, [string, string, string, string]> = {
     'Confier la salle à {name} ?',
     '{name} zum Host machen?',
   ],
+  'Manage {name}': ['إدارة {name}', 'Gestionar a {name}', 'Gérer {name}', '{name} verwalten'],
+  'Co-host': ['مضيف مساعد', 'Coanfitrión', 'Co-hôte', 'Co-Host'],
+  'Make co-host': ['تعيين مضيف مساعد', 'Hacer coanfitrión', 'Nommer co-hôte', 'Zum Co-Host machen'],
+  'Make {name} a co-host?': [
+    'تعيين {name} مضيفًا مساعدًا؟',
+    '¿Hacer coanfitrión a {name}?',
+    'Nommer {name} co-hôte ?',
+    '{name} zum Co-Host machen?',
+  ],
+  'Remove co-host role': [
+    'إلغاء دور المضيف المساعد',
+    'Quitar rol de coanfitrión',
+    'Retirer le rôle de co-hôte',
+    'Co-Host-Rolle entfernen',
+  ],
+  'Remove the co-host role from {name}?': [
+    'إلغاء دور {name} كمضيف مساعد؟',
+    '¿Quitar a {name} el rol de coanfitrión?',
+    'Retirer le rôle de co-hôte à {name} ?',
+    '{name} die Co-Host-Rolle entziehen?',
+  ],
+  'They’ll stay in the room as a guest.': [
+    'سيبقى في الغرفة كضيف.',
+    'Seguirá en la sala como invitado.',
+    'Cette personne restera dans le salon comme invitée.',
+    'Die Person bleibt als Gast im Raum.',
+  ],
+  'They can share videos, manage playback and the queue, approve requests and kick guests.': [
+    'يمكنه مشاركة الفيديو والتحكم بالتشغيل والقائمة وقبول الضيوف وطردهم.',
+    'Podrá compartir vídeos, controlar la reproducción y la cola, aceptar y expulsar invitados.',
+    'Cette personne pourra partager des vidéos, gérer la lecture et la file, accepter ou exclure des invités.',
+    'Co-Hosts können Videos teilen, Wiedergabe und Warteschlange steuern sowie Gäste zulassen und entfernen.',
+  ],
+  'Kick from room': [
+    'طرد من الغرفة',
+    'Expulsar de la sala',
+    'Exclure du salon',
+    'Aus dem Raum entfernen',
+  ],
+  'Kick {name} from the room?': [
+    'طرد {name} من الغرفة؟',
+    '¿Expulsar a {name} de la sala?',
+    'Exclure {name} du salon ?',
+    '{name} aus dem Raum entfernen?',
+  ],
+  'They’ll disconnect now. New guests will need approval, even with the invite and password.': [
+    'سينقطع اتصاله الآن. سيحتاج الضيوف الجدد إلى موافقة حتى مع الدعوة وكلمة المرور.',
+    'Se desconectará ahora. Los nuevos invitados necesitarán aprobación incluso con invitación y contraseña.',
+    'La personne sera déconnectée. Les nouveaux invités devront être approuvés, même avec une invitation et un mot de passe.',
+    'Die Verbindung wird getrennt. Neue Gäste brauchen auch mit Einladung und Passwort eine Freigabe.',
+  ],
+  'You were removed from the room.': [
+    'تم إخراجك من الغرفة.',
+    'Te han expulsado de la sala.',
+    'Vous avez été exclu du salon.',
+    'Du wurdest aus dem Raum entfernt.',
+  ],
   'Make host': ['تعيين مضيف', 'Dar el control', 'Nommer hôte', 'Host ändern'],
   'They’ll control the room settings and can end the session for everyone.': [
     'سيتمكن من إدارة الغرفة وإنهائها للجميع.',
@@ -485,11 +542,11 @@ const translations: Record<string, [string, string, string, string]> = {
   'Host controls': ['أدوات المضيف', 'Controles de la sala', 'Commandes de l’hôte', 'Host-Optionen'],
   'Lock room': ['قفل الغرفة', 'Bloquear sala', 'Verrouiller la salle', 'Raum sperren'],
   Locked: ['مقفلة', 'Bloqueada', 'Verrouillée', 'Gesperrt'],
-  'Only I control playback': [
-    'التحكم في التشغيل لي فقط',
-    'Solo yo controlo el vídeo',
-    'Je contrôle seul la lecture',
-    'Nur ich steuere die Wiedergabe',
+  'Only hosts control playback': [
+    'المضيفون فقط يتحكمون بالتشغيل',
+    'Solo los anfitriones controlan la reproducción',
+    'Lecture réservée aux hôtes',
+    'Nur Hosts steuern die Wiedergabe',
   ],
   'Wait for buffering': [
     'انتظار تحميل الفيديو',
@@ -503,11 +560,11 @@ const translations: Record<string, [string, string, string, string]> = {
     'La salle se met en pause pendant les publicités YouTube détectées.',
     'Bei erkannter YouTube-Werbung pausiert der Raum.',
   ],
-  'Change password or remove someone': [
-    'تغيير كلمة المرور أو إزالة شخص',
-    'Cambiar contraseña o quitar a alguien',
-    'Changer le mot de passe ou exclure quelqu’un',
-    'Passwort ändern oder jemanden entfernen',
+  'Replace room and password': [
+    'استبدال الغرفة وكلمة المرور',
+    'Cambiar sala y contraseña',
+    'Remplacer le salon et le mot de passe',
+    'Raum und Passwort ersetzen',
   ],
   'The old invite will expire and everyone else will disconnect. Send the new link only to people you want back.':
     [

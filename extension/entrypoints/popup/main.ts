@@ -192,6 +192,55 @@ function confirmAction(question: string, label: string, run: () => unknown, cons
   dialog.showModal()
 }
 
+const actions = el('member-actions') as HTMLDialogElement
+const isManager = () => !!state.id && (state.id === state.host || !!state.cohosts?.includes(state.id))
+function memberActions(id: string, name: string) {
+  const owner = state.host === state.id
+  const cohost = !!state.cohosts?.includes(id)
+  const container = el('member-buttons')
+  container.replaceChildren()
+  actions.dataset.id = id
+  actions.dataset.cohost = String(cohost)
+  actions.dataset.owner = String(owner)
+  el('selected-member').textContent = name
+  function option(label: string, question: string, description: string, run: () => unknown) {
+    const item = control(label, () => {
+      actions.close()
+      confirmAction(
+        t(question).replace('{name}', () => name),
+        label,
+        run,
+        description,
+      )
+    })
+    container.append(item)
+    return item
+  }
+  if (owner) {
+    option(
+      cohost ? 'Remove co-host role' : 'Make co-host',
+      cohost ? 'Remove the co-host role from {name}?' : 'Make {name} a co-host?',
+      cohost
+        ? 'They’ll stay in the room as a guest.'
+        : 'They can share videos, manage playback and the queue, approve requests and kick guests.',
+      () => send('cohost', { id, enabled: !cohost }),
+    )
+    option(
+      'Make host',
+      'Make {name} the host?',
+      'They’ll control the room settings and can end the session for everyone.',
+      () => send('transfer', { id }),
+    )
+  }
+  option(
+    'Kick from room',
+    'Kick {name} from the room?',
+    'They’ll disconnect now. New guests will need approval, even with the invite and password.',
+    () => send('kick', { id }),
+  ).classList.add('kick')
+  actions.showModal()
+}
+
 const tabs = document.querySelectorAll<HTMLButtonElement>('nav button')
 for (const tab of tabs) {
   tab.onclick = () => {
@@ -279,6 +328,21 @@ function render(next: State) {
   if (changedRoom) personal()
   screens()
   const host = !!state.id && state.id === state.host
+  const manager = isManager()
+  const target = actions.dataset.id ?? ''
+  if (
+    actions.open &&
+    (!manager ||
+      !state.connected ||
+      state.host === target ||
+      String(host) !== actions.dataset.owner ||
+      String(!!state.cohosts?.includes(target)) !== actions.dataset.cohost ||
+      !state.members.some(
+        (m) =>
+          m.id === target && m.status !== 'Disconnected' && m.name === el('selected-member').textContent,
+      ))
+  )
+    actions.close()
   const active = !!state.invite
   set('error', state.error || (active && !state.connected ? 'Connecting…' : ''))
   el('retry').hidden = !active || state.connected || state.connecting
@@ -292,8 +356,8 @@ function render(next: State) {
   el('copy').hidden = !!state.revoked || !state.connected
   set('away', state.away ? 'I’m back' : 'Step away')
   el('away').hidden = !state.connected
-  list('requests', [host, state.requests], () =>
-    host
+  list('requests', [manager, state.requests], () =>
+    manager
       ? (state.requests ?? []).map((id) => {
           const row = tag('div', '', 'row')
           row.append(
@@ -338,7 +402,7 @@ function render(next: State) {
   set('title', state.media?.title || 'Waiting for a video')
   el('follow').hidden = state.following || !state.media
   el('share').hidden =
-    !host || !currentVideo || currentVideo === state.media?.url || currentVideo.startsWith(inviteBase)
+    !manager || !currentVideo || currentVideo === state.media?.url || currentVideo.startsWith(inviteBase)
   for (const id of ['focus', 'follow', 'title', 'site']) el(id).title = state.media?.url || ''
   el('episode').hidden = !(
     (state.episode && !state.following) ||
@@ -358,7 +422,7 @@ function render(next: State) {
   )) {
     action.disabled = !state.connected
   }
-  set('add', host ? 'Add' : 'Suggest')
+  set('add', manager ? 'Add' : 'Suggest')
   const online = state.members.filter((m) => m.status !== 'Disconnected').length
   set(
     'ready',
@@ -373,7 +437,7 @@ function render(next: State) {
   field('muted').checked = state.muted
   if (document.activeElement !== field('seconds') && !el('tools').hasAttribute('open'))
     field('seconds').value = String(state.adjustment)
-  const canControl = host || !state.hostOnly
+  const canControl = manager || !state.hostOnly
   button('rewind').disabled = !canControl
   list('marks', [state.marks, canControl], () =>
     state.marks.map((index) => {
@@ -385,7 +449,7 @@ function render(next: State) {
       return row
     }),
   )
-  list('suggestions', [state.members, state.queue, host, state.id], () =>
+  list('suggestions', [state.members, state.queue, manager, state.id], () =>
     state.members.flatMap((member) => {
       const item = member.suggestion
       if (!item || state.queue.some((q) => q.url === item.url)) return []
@@ -393,7 +457,7 @@ function render(next: State) {
       const label = tag('small', member.name + ' · ' + hostname(item.url))
       label.title = item.url
       row.append(label)
-      if (host)
+      if (manager)
         row.append(
           control('Review', () =>
             confirmAction('Add ' + item.url + ' to the queue?', 'Add', () =>
@@ -412,7 +476,7 @@ function render(next: State) {
   )
   const count = t('People') + ' (' + online + ')'
   if (tabs[0]?.textContent !== count) tabs[0]!.textContent = count
-  list('members', [state.members, state.host, state.id, state.connected], () =>
+  list('members', [state.members, state.cohosts, state.host, state.id, state.connected], () =>
     [...state.members]
       .sort((a, b) => Number(b.id === state.host) - Number(a.id === state.host))
       .map((member) => {
@@ -423,18 +487,21 @@ function render(next: State) {
           tag('bdi', member.name + (me ? ' (' + t('you') + ')' : '')),
         )
         if (member.id === state.host) row.append(tag('small', t('Host')))
-        if (host && !me && member.status !== 'Disconnected') {
-          const transfer = control('···', () =>
-            confirmAction(
-              t('Make {name} the host?').replace('{name}', () => member.name),
-              'Make host',
-              () => send('transfer', { id: member.id }),
-              'They’ll control the room settings and can end the session for everyone.',
-            ),
-          )
-          transfer.title = t('Make {name} the host?').replace('{name}', () => member.name)
-          transfer.setAttribute('aria-label', transfer.title)
-          row.append(transfer)
+        const cohost = !!state.cohosts?.includes(member.id)
+        if (cohost) row.append(tag('small', t('Co-host')))
+        if (
+          manager &&
+          state.connected &&
+          !me &&
+          member.id !== state.host &&
+          (host || !cohost) &&
+          member.status !== 'Disconnected'
+        ) {
+          const more = control('···', () => memberActions(member.id, member.name))
+          more.title = t('Manage {name}').replace('{name}', () => member.name)
+          more.setAttribute('aria-label', more.title)
+          more.setAttribute('aria-haspopup', 'dialog')
+          row.append(more)
         }
         const status = !state.connected ? 'Disconnected' : member.status
         row.append(
@@ -471,7 +538,7 @@ function render(next: State) {
     }),
   )
   showMessages()
-  list('items', [state.queue, host], () =>
+  list('items', [state.queue, manager], () =>
     state.queue.length
       ? state.queue.map((item, index) => {
           const row = tag('div', '', 'row')
@@ -480,8 +547,8 @@ function render(next: State) {
           domain.prepend(siteIcon(item.url))
           label.append(tag('br'), domain)
           row.append(tag('span', String(index + 1), 'number'), label)
-          if (host && index > 0) row.append(control('First', () => send('first', { index })))
-          if (host)
+          if (manager && index > 0) row.append(control('First', () => send('first', { index })))
+          if (manager)
             row.append(
               control('Play', () => send('next', { index })),
               control('Remove', () => send('remove', { index })),
@@ -491,7 +558,9 @@ function render(next: State) {
       : [
           tag(
             'p',
-            t(host ? 'Add a video for everyone to watch next.' : 'The host hasn’t added a video yet.'),
+            t(
+              manager ? 'Add a video for everyone to watch next.' : 'The host hasn’t added a video yet.',
+            ),
           ),
         ],
   )
@@ -635,7 +704,7 @@ el('enqueue').onsubmit = async (event) => {
   const url = field('url').value
   if (!url.startsWith('https://')) return notify('Use an HTTPS video link.')
   if (
-    (await send(state.id === state.host ? 'enqueue' : 'suggest', { url, title: hostname(url) })) &&
+    (await send(isManager() ? 'enqueue' : 'suggest', { url, title: hostname(url) })) &&
     url === field('url').value
   )
     field('url').value = ''
