@@ -24,7 +24,7 @@ function visibleScore(video: HTMLVideoElement) {
 function highlight(video: HTMLVideoElement) {
   const { top, left, width, height } = video.getBoundingClientRect()
   const frame = document.createElement('div')
-  frame.style.cssText = `position:fixed;pointer-events:none;z-index:2147483647;box-shadow:inset 0 0 0 4px #39dfbf;top:${top}px;left:${left}px;width:${width}px;height:${height}px`
+  frame.style.cssText = `position:fixed;pointer-events:none;z-index:2147483647;box-shadow:inset 0 0 0 3px white,inset 0 0 0 6px black;top:${top}px;left:${left}px;width:${width}px;height:${height}px`
   document.documentElement.append(frame)
   window.setTimeout(() => frame.remove(), 1300)
 }
@@ -68,12 +68,12 @@ export function attach() {
     panel.style.cssText = 'all:initial;position:fixed;right:16px;bottom:68px;z-index:2147483647;max-width:90vw'
     const root = panel.attachShadow({ mode: 'closed' })
     const strip = document.createElement('div')
-    strip.style.cssText = 'font:14px system-ui;color:white;background:#152625;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-radius:12px;overflow-wrap:anywhere'
+    strip.style.cssText = 'font:14px system-ui;color:white;background:#141414;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-radius:12px;overflow-wrap:anywhere'
     strip.textContent = blocked ? 'SyncView' : (message || status).slice(0, 100)
     root.append(strip)
     function button(label: string, action: () => void) {
       const button = document.createElement('button')
-      button.style.cssText = 'cursor:pointer;border:none;border-radius:6px;background:#d6fff3;color:#112624;padding:7px 10px;font:600 14px system-ui'
+      button.style.cssText = 'cursor:pointer;border:none;border-radius:6px;background:#ffffff;color:#111111;padding:7px 10px;font:600 14px system-ui'
       button.textContent = label
       button.onclick = event => {
         if (event.isTrusted) action()
@@ -324,3 +324,4 @@ export function attach() {
   scan(document)
   refresh()
 }
+

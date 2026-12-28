@@ -67,6 +67,8 @@ test('room admission, permissions, snapshot, reconnect and closure', { timeout: 
   await guest.next('error')
   host.send(frame)
   assert.deepEqual(await guest.next('data'), frame)
+  guest.send({type:'resync'})
+  assert.deepEqual((await guest.next('position')).packet, frame)
   host.send(frame)
   await host.next('error')
   guest.close()

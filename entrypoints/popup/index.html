@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SyncView</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="/icon/48.png" width="30" height="30" alt="" />
+      <strong>SyncView</strong>
+      <button id="settings" class="compact" aria-expanded="false" aria-controls="options">
+        Settings
+      </button>
+    </header>
+    <div id="error" role="alert"></div>
+    <div id="notice" role="status"></div>
+    <button id="retry" hidden>Reconnect</button>
+    <label id="fallback" hidden>Copy this private invite<input readonly id="manual" /></label>
+
+    <main id="home" hidden>
+      <small id="origin"></small>
+      <h1 id="page-title"></h1>
+      <p id="intro"></p>
+      <form id="welcome" autocomplete="off">
+        <label>Your name<input id="name" maxlength="24" required placeholder="Nickname" /></label>
+        <label id="invitation" hidden
+          >Invite link or code<input id="link" spellcheck="false" autocapitalize="none"
+        /></label>
+        <details id="protection">
+          <summary>Room password</summary>
+          <label
+            >Password (optional)<input
+              id="password"
+              type="password"
+              autocomplete="new-password"
+              maxlength="128"
+          /></label>
+        </details>
+        <button class="primary" id="connect">Start watching together</button>
+      </form>
+      <button id="mode">I have an invite</button>
+    </main>
+
+    <main id="room" hidden>
+      <small id="site"></small>
+      <h1 id="title"></h1>
+      <div id="destination" hidden>
+        <p>Choose where SyncView can control playback. You can change this in your browser later.</p>
+        <label
+          >Video access<select id="access">
+            <option value="site">This site only</option>
+            <option value="all">All HTTPS sites</option>
+          </select></label
+        >
+        <button class="primary" id="follow">Open video and join</button>
+      </div>
+      <nav aria-label="Room">
+        <button aria-pressed="true" data-view="people">People</button>
+        <button aria-pressed="false" data-view="chat">Chat</button>
+        <button aria-pressed="false" data-view="queue">Up next</button>
+      </nav>
+      <section id="people" aria-label="People">
+        <div class="scroll" id="members"></div>
+        <p id="missing" hidden>
+          Start the video on the page. If it’s embedded from another site, check video access in
+          Settings.
+        </p>
+        <button id="continue" hidden>Continue without them</button>
+        <details id="picker" hidden>
+          <summary>Choose a video</summary>
+          <div id="videos"></div>
+        </details>
+      </section>
+      <section id="chat" hidden aria-label="Chat">
+        <div id="messages" class="scroll" role="log" aria-label="Room messages" tabindex="0"></div>
+        <div class="row" id="reactions"></div>
+        <form id="compose" class="row" autocomplete="off">
+          <input
+            id="message"
+            aria-label="Message"
+            placeholder="Write a message"
+            maxlength="500"
+            required
+          />
+          <button class="compact">Send</button>
+        </form>
+      </section>
+      <section id="queue" hidden aria-label="Up next">
+        <div id="items" class="scroll"></div>
+        <form class="row" id="enqueue" autocomplete="off">
+          <input
+            type="url"
+            id="url"
+            aria-label="Video URL"
+            placeholder="https://…"
+            required
+            maxlength="2048"
+            spellcheck="false"
+          />
+          <button class="compact">Add</button>
+        </form>
+      </section>
+      <footer class="row">
+        <button id="resync" class="primary">Resync me</button>
+        <button id="copy">Copy invite</button>
+      </footer>
+      <button class="plain" id="leave">Leave room</button>
+    </main>
+
+    <main id="options" hidden>
+      <h1>Settings</h1>
+      <label
+        >Theme<select id="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label
+      >
+      <label class="toggle">Allow all HTTPS sites<input id="all-sites" type="checkbox" /></label>
+      <p>Grant access once to skip site prompts. SyncView only controls the video tab you choose.</p>
+      <div id="personal" hidden>
+        <h2>In this room</h2>
+        <p id="shortcut"></p>
+        <label class="toggle">Show playback overlay<input id="overlay" type="checkbox" /></label>
+        <label class="toggle"
+          >Follow new YouTube videos automatically<input id="auto" type="checkbox"
+        /></label>
+        <p>This applies to videos and Shorts on the same YouTube site in this room.</p>
+      </div>
+      <div id="host" hidden>
+        <h2>Host controls</h2>
+        <label class="toggle">Lock room<input type="checkbox" id="locked" /></label>
+        <label class="toggle">Only I control playback<input type="checkbox" id="hostOnly" /></label>
+        <label class="toggle">Wait for everyone<input type="checkbox" id="wait" /></label>
+        <details>
+          <summary id="rotate-label">Change password or remove someone</summary>
+          <p>
+            The old invite will expire and everyone else will disconnect. Send the new link only to
+            people you want back.
+          </p>
+          <form id="rotate" autocomplete="off">
+            <label
+              >New password (optional)<input
+                id="new-password"
+                type="password"
+                maxlength="128"
+                autocomplete="new-password"
+            /></label>
+            <button>Create replacement room</button>
+          </form>
+        </details>
+        <button id="end">End room for everyone</button>
+      </div>
+    </main>
+    <dialog id="confirm" aria-labelledby="question">
+      <h2 id="question"></h2>
+      <form method="dialog" class="row">
+        <button value="cancel" autofocus>Cancel</button>
+        <button class="primary" value="ok" id="approve">Confirm</button>
+      </form>
+    </dialog>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

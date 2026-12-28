@@ -1,0 +1,158 @@
+import { open, seal, type Kind, type Packet } from './protocol'
+
+export type Credentials = { room: string; auth: string; key: string; token: string }
+export type Summary = {
+  host: string
+  members: string[]
+  locked: boolean
+  hostOnly: boolean
+  wait: boolean
+}
+type Welcome = Summary & {
+  type: 'welcome'
+  id: string
+  snapshot: Packet[]
+  lastSeq: number
+  now: number
+}
+type Incoming =
+  | Welcome
+  | (Summary & { type: 'room' })
+  | Packet
+  | { type: 'pong'; at: number; now: number }
+  | { type: 'error'; message: string }
+  | { type: 'position'; packet: Packet | null }
+export interface Events {
+  summary: (room: Summary, id?: string) => void
+  data: (sender: string, kind: Kind, value: unknown, snapshot: boolean) => void
+  ready: (created: boolean) => void
+  resync: () => void
+  error: (message: string, fatal: boolean) => void
+}
+
+export class Connection {
+  private socket?: WebSocket
+  private timer?: ReturnType<typeof setTimeout>
+  private attempts = 0
+  private seq = 0
+  private id = ''
+  private history = new Map<string, number>()
+  private pending = Promise.resolve()
+  private rtt = Infinity
+  offset = 0
+  constructor(
+    private origin: string,
+    private credentials: Credentials,
+    private events: Events,
+  ) {}
+
+  connect(create = false) {
+    this.close()
+    const { auth, room, token } = this.credentials
+    const ws = (this.socket = new WebSocket(this.origin.replace(/^http/, 'ws') + '/ws/' + room))
+    let inbox = Promise.resolve()
+    let last = Date.now()
+    this.timer = setInterval(() => {
+      if (Date.now() - last > 55000) ws.close()
+      else this.send({ type: 'ping', at: Date.now() })
+    }, 20000)
+    ws.onopen = () => ws.send(JSON.stringify({ type: create ? 'create' : 'join', auth, token }))
+    ws.onmessage = (event) => {
+      last = Date.now()
+      inbox = inbox
+        .then(async () => {
+          if (ws !== this.socket || typeof event.data !== 'string' || event.data.length > 150000) return
+          const m: Incoming = JSON.parse(event.data)
+          if (m.type === 'error') return this.events.error(m.message, false)
+          if (m.type === 'pong') {
+            const delay = Date.now() - m.at
+            if (delay >= 0 && delay <= this.rtt + 100 && Number.isFinite(m.now)) {
+              this.rtt = delay
+              this.offset = m.now - m.at - delay / 2
+            }
+            return
+          }
+          if (m.type === 'position') {
+            if (m.packet?.kind === 'play') await this.receive(ws, m.packet, true)
+            if (ws === this.socket) this.events.resync()
+            return
+          }
+          if (m.type === 'data') return this.receive(ws, m, false)
+          if (m.type !== 'welcome' && m.type !== 'room') return
+          if (
+            !Array.isArray(m.members) ||
+            m.members.length > 12 ||
+            !m.members.every((id) => typeof id === 'string') ||
+            typeof m.host !== 'string' ||
+            ![m.wait, m.locked, m.hostOnly].every((x) => typeof x === 'boolean')
+          )
+            return
+          if (m.type === 'room') return this.events.summary(m)
+          if (!Number.isFinite(m.now) || !m.members.includes(m.id) || !Array.isArray(m.snapshot)) return
+          this.offset = m.now - Date.now()
+          this.id = m.id
+          this.seq = Math.max(this.seq, m.lastSeq || 0)
+          this.attempts = 0
+          this.history.clear()
+          this.events.summary(m, m.id)
+          this.send({ type: 'ping', at: Date.now() })
+          for (const packet of m.snapshot) {
+            try {
+              await this.receive(ws, packet, true)
+            } catch {
+              /* A bad snapshot must not block admission. */
+            }
+          }
+          if (ws === this.socket) this.events.ready(create)
+        })
+        .catch(() => this.events.error('Ignored an invalid room message.', false))
+    }
+    ws.onclose = (event) => {
+      if (this.socket !== ws) return
+      this.close()
+      if ([4002, 4003, 4004].includes(event.code)) {
+        this.events.error(event.reason || 'Room closed.', true)
+        return
+      }
+      this.events.error(
+        this.attempts > 2 ? 'Relay unavailable or at capacity. Retrying…' : 'Reconnecting…',
+        false,
+      )
+      const delay = Math.min(30000, 1000 * 2 ** this.attempts++) + Math.random() * 500
+      this.timer = setTimeout(() => this.connect(create && !this.id), delay)
+    }
+  }
+
+  private async receive(ws: WebSocket, p: Packet, snapshot: boolean) {
+    const { room, key } = this.credentials
+    const last = this.history.get(p.sender) ?? 0
+    if (!snapshot && p.seq <= last) return
+    const value = await open(key, room, p)
+    if (ws !== this.socket) return
+    this.history.set(p.sender, Math.max(last, p.seq))
+    this.events.data(p.sender, p.kind, value, snapshot)
+  }
+
+  publish(kind: Kind, value: unknown) {
+    const ws = this.socket
+    if (ws?.readyState !== WebSocket.OPEN || !this.id) return
+    const { room, key } = this.credentials
+    this.pending = this.pending
+      .then(async () => {
+        if (ws !== this.socket) return
+        const packet = await seal(key, room, this.id, ++this.seq, kind, value)
+        if (ws === this.socket) this.send(packet)
+      })
+      .catch(() => this.events.error('Could not send that update. Try a shorter message.', false))
+  }
+
+  send(message: object) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message))
+  }
+
+  close() {
+    clearTimeout(this.timer)
+    this.socket?.close()
+    this.socket = undefined
+  }
+}

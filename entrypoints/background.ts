@@ -1,0 +1,537 @@
+import { browser } from 'wxt/browser'
+import { defineBackground } from 'wxt/utils/define-background'
+import { Connection, type Credentials, type Summary } from '../lib/connection'
+import { derive, media, parseInvite, random, type Kind } from '../lib/protocol'
+import type { State, Play, Media } from '../lib/types'
+
+function initial(): State {
+  return {
+    connected: false,
+    connecting: false,
+    error: '',
+    invite: '',
+    name: '',
+    id: '',
+    host: '',
+    members: [],
+    locked: false,
+    hostOnly: false,
+    wait: false,
+    overlay: false,
+    auto: false,
+    media: null,
+    chat: [],
+    queue: [],
+    videos: [],
+    index: 0,
+    following: false,
+    passwordSet: false,
+  }
+}
+type Session = { state: State; credentials: Credentials; tab?: number }
+const reactions = ['👍', '❤️', '😂', '👏', '😮']
+const waiting = ['Buffering', 'In an ad']
+function validPlay(p: Play) {
+  return (
+    p &&
+    Number.isFinite(p.time) &&
+    p.time >= 0 &&
+    p.time < 1e10 &&
+    typeof p.paused === 'boolean' &&
+    Number.isFinite(p.rate) &&
+    p.rate >= 0.05 &&
+    p.rate <= 16 &&
+    Number.isFinite(p.at) &&
+    p.at > 0
+  )
+}
+type Action = {
+  type: string
+  action: string
+  event: string
+  name: string
+  password: string
+  invite: string
+  id: string
+  locked: boolean
+  hostOnly: boolean
+  wait: boolean
+  auto: boolean
+  overlay: boolean
+  index: number
+  text: string
+  url: string
+  title: string
+  videos: string[]
+  status: string
+  play: Play
+}
+
+export default defineBackground(() => {
+  const origin = new URL(browser.runtime.getManifest().homepage_url!).origin
+  let state = initial()
+  let tab: number | undefined
+  let credentials: Credentials | undefined
+  let link: Connection | undefined
+  let anchor: Play | undefined
+  let frame = 0
+  let held = false
+  let ignored = false
+  let status = 'No video found'
+  let starting = false
+  const frames = new Map<number, string[]>()
+  const isHost = () => !!state.id && state.host === state.id
+  const save = () =>
+    credentials &&
+    browser.storage.session.set({
+      session: {
+        state: { ...state, chat: [], videos: [], members: [] },
+        credentials,
+        tab,
+      },
+    })
+  const fail = (e: unknown) => {
+    state.error = e instanceof Error ? e.message : 'Something went wrong.'
+  }
+  function player(type: string, extra: object = {}, target = frame) {
+    if (tab === undefined) return
+    return browser.tabs.sendMessage(tab, { type, ...extra }, { frameId: target }).catch(() => {})
+  }
+  function detach() {
+    if (tab !== undefined) void browser.tabs.sendMessage(tab, { type: 'detach' }).catch(() => {})
+    frames.clear()
+    state.videos = []
+    frame = 0
+  }
+  function reset(message = '') {
+    link?.close()
+    detach()
+    tab = credentials = link = anchor = undefined
+    held = ignored = false
+    status = 'No video found'
+    state = { ...initial(), error: message }
+    void browser.storage.session.remove('session')
+  }
+  function apply(force = false) {
+    if (anchor && state.following)
+      void player('apply', { play: { ...anchor, at: anchor.at - (link?.offset ?? 0) }, force })
+    else if (isHost() && state.following) void player('sample')
+  }
+  function overlay(text = '') {
+    void player('overlay', { enabled: state.overlay, text })
+  }
+  function resync() {
+    if (state.connected) link?.send({ type: 'resync' })
+    else apply(true)
+  }
+  function checkWait() {
+    if (!isHost()) return
+    const blocked = state.wait && state.members.some((m) => waiting.includes(m.status))
+    if (!blocked) ignored = false
+    if (blocked && !held && !ignored && anchor && !anchor.paused) {
+      held = true
+      void player('hold', { paused: true })
+    } else if (!blocked && held) {
+      held = false
+      void player('hold', { paused: false })
+    }
+  }
+  function report(next = status) {
+    status = next
+    const me = state.members.find((m) => m.id === state.id)
+    if (!me) return
+    me.name = state.name
+    me.status = state.following ? status : 'Different video'
+    link?.publish('status', { name: me.name, status: me.status })
+    checkWait()
+  }
+  function summary(room: Summary, id?: string) {
+    if (id) state.id = id
+    const { host, locked, hostOnly, wait } = room
+    const members = room.members.map(
+      (id) => state.members.find((m) => m.id === id) ?? { id, name: 'Guest', status: 'Connecting' },
+    )
+    Object.assign(state, { host, locked, hostOnly, wait, members })
+    checkWait()
+  }
+  function chat(name: string, text: string) {
+    state.chat = [...state.chat.slice(-99), { name, text }]
+  }
+  function safeFollow(previous: Media | null, next: Media) {
+    const url = new URL(next.url)
+    return (
+      state.auto &&
+      previous &&
+      new URL(previous.url).origin === url.origin &&
+      ['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname) &&
+      ((url.pathname === '/watch' && /^[\w-]{11}$/.test(url.searchParams.get('v') ?? '')) ||
+        /^\/shorts\/[\w-]{11}$/.test(url.pathname))
+    )
+  }
+  function change(next: Media) {
+    if (state.media?.url === next.url) return
+    const auto = safeFollow(state.media, next)
+    detach()
+    state.following = false
+    state.media = next
+    anchor = undefined
+    report()
+    void save()
+    if (auto) void follow().catch(fail)
+  }
+  function data(sender: string, kind: Kind, value: unknown, snapshot: boolean) {
+    const member = state.members.find((m) => m.id === sender)
+    if (!member && !snapshot) return
+    if (
+      !snapshot &&
+      sender !== state.host &&
+      (kind === 'media' || kind === 'queue' || (kind === 'play' && state.hostOnly))
+    )
+      return
+    if (kind === 'media') {
+      const m = value as Media
+      change(media(m.url, m.title))
+    } else if (kind === 'play') {
+      const p = value as Play
+      if (!validPlay(p) || p.at > Date.now() + (link?.offset ?? 0) + 60000) return
+      anchor = p
+      apply()
+    } else if (kind === 'queue' && Array.isArray(value) && value.length <= 20) {
+      state.queue = value.map((m) => media(m.url, m.title))
+    } else if (kind === 'status' && member) {
+      const v = value as { name: string; status: string }
+      if (
+        typeof v.name !== 'string' ||
+        v.name.length > 24 ||
+        typeof v.status !== 'string' ||
+        v.status.length > 48
+      )
+        return
+      member.name = v.name
+      member.status = v.status
+      checkWait()
+    } else if (member && typeof value === 'string' && value.length <= 500) {
+      if (kind === 'chat') chat(member.name, value)
+      if (kind === 'reaction' && reactions.includes(value)) {
+        chat(member.name, value)
+        overlay(value)
+      }
+    }
+  }
+  async function inject(retry = true): Promise<void> {
+    if (tab === undefined || !state.following) return
+    const id = tab
+    const current = await browser.tabs.get(id)
+    if (current.status !== 'complete' || !current.url?.startsWith('https://') || tab !== id) return
+    if (media(current.url, '').url !== state.media?.url) return
+    try {
+      await browser.scripting.executeScript({
+        target: { tabId: id, allFrames: true },
+        files: ['/player.js'],
+      })
+    } catch {
+      try {
+        await browser.scripting.executeScript({ target: { tabId: id }, files: ['/player.js'] })
+      } catch {
+        if (id !== tab) return
+        if (retry) {
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          if (id === tab && state.following) await inject(false)
+          return
+        }
+        state.following = false
+        state.error = 'Could not reach the player. Check site access and try again.'
+        return
+      }
+    }
+    if (id !== tab) return
+    overlay()
+    apply(true)
+  }
+  function connect(create = false) {
+    if (!credentials) return
+    link?.close()
+    state.connecting = true
+    link = new Connection(origin, credentials, {
+      summary,
+      data,
+      resync: () => apply(true),
+      ready(created) {
+        Object.assign(state, { connected: true, connecting: false, error: '' })
+        if (created && state.media) link?.publish('media', state.media)
+        report()
+        void save()
+        void inject().catch(fail)
+      },
+      error(message, fatal) {
+        if (fatal) return reset(message)
+        state.error = message
+        if (message.includes('Retrying') || message.includes('Reconnecting')) {
+          state.connected = state.connecting = false
+        }
+      },
+    })
+    link.connect(create)
+  }
+
+  async function start(m: Action, create: boolean, reuse = false) {
+    if (starting) return
+    starting = true
+    try {
+      const invite = create ? origin + '/j/' + random(16) + '#' + random() : m.invite.trim()
+      const { room, secret } = parseInvite(invite, origin)
+      const name = m.name.trim().slice(0, 24) || 'Guest'
+      const selected =
+        create && !reuse ? (await browser.tabs.query({ active: true, currentWindow: true }))[0] : null
+      const current = selected ? media(selected.url ?? '', selected.title ?? 'Video') : state.media
+      if (create && !current) throw Error('Open a video first.')
+      const id = selected?.id ?? tab
+      const keys = await derive(room, secret, m.password)
+      if (reuse) link?.send({ type: 'end' })
+      reset()
+      credentials = { room, token: random(), ...keys }
+      tab = create ? id : undefined
+      Object.assign(state, {
+        invite,
+        name,
+        passwordSet: !!m.password,
+        following: create,
+        media: create ? current : null,
+      })
+      connect(create)
+    } finally {
+      starting = false
+    }
+  }
+  async function follow() {
+    if (!state.media) return
+    const { url } = state.media
+    if (!(await browser.permissions.contains({ origins: [new URL(url).origin + '/*'] })))
+      throw Error('Allow access to the video site before following.')
+    if (url !== state.media?.url) return
+    detach()
+    const opened = await browser.tabs.create({ url })
+    tab = opened.id
+    state.following = true
+    report('Loading')
+    await save()
+    if (tab !== undefined) {
+      const current = await browser.tabs.get(tab)
+      if (current.url === url && current.status === 'complete') await inject()
+    }
+  }
+  function reaction(text: string) {
+    if (!reactions.includes(text)) return
+    link?.publish('reaction', text)
+    chat(state.name, text)
+    overlay(text)
+  }
+  function choose(index: number, highlight: boolean) {
+    let cursor = index
+    for (const [id, videos] of frames) {
+      if (cursor < videos.length) {
+        if (highlight) return player('highlight', { index: cursor }, id)
+        frame = id
+        state.index = index
+        void player('pick', { index: cursor })
+        overlay()
+        apply(true)
+        return
+      }
+      cursor -= videos.length
+    }
+  }
+  async function ui(m: Action) {
+    if (m.action === 'state') return
+    state.error = ''
+    switch (m.action) {
+      case 'start':
+      case 'join':
+        if (!state.invite) await start(m, m.action === 'start')
+        return
+      case 'retry':
+        connect(!state.id && state.following)
+        return
+      case 'leave':
+        link?.send({ type: 'leave' })
+        reset()
+        return
+      case 'follow':
+        if (m.url && m.url !== state.media?.url) throw Error('The video changed. Check the new link.')
+        return follow()
+      case 'prefs':
+        state.auto = m.auto
+        state.overlay = m.overlay
+        overlay()
+        void save()
+        return
+      case 'pick':
+      case 'highlight':
+        await choose(m.index, m.action === 'highlight')
+        return
+      case 'resync':
+        resync()
+        return
+      case 'reaction':
+        reaction(m.text)
+        return
+      case 'chat':
+        if (!m.text.trim() || m.text.length > 500) return
+        link?.publish('chat', m.text)
+        chat(state.name, m.text)
+        return
+    }
+    if (!isHost()) return
+    switch (m.action) {
+      case 'settings':
+        link?.send({ type: 'settings', locked: m.locked, hostOnly: m.hostOnly, wait: m.wait })
+        return
+      case 'transfer':
+        link?.send({ type: 'transfer', id: m.id })
+        return
+      case 'end':
+        link?.send({ type: 'end' })
+        reset()
+        return
+      case 'rotate':
+        if (!state.connected) throw Error('Reconnect before changing the invite.')
+        return start({ ...m, name: state.name }, true, true)
+      case 'continue':
+        ignored = true
+        held = false
+        void player('hold', { paused: false })
+        return
+      case 'enqueue':
+        if (state.queue.length >= 20) throw Error('The queue is full.')
+        const next = [...state.queue, media(m.url, m.title)]
+        if (new TextEncoder().encode(JSON.stringify(next)).length > 10500)
+          throw Error('The queue is full.')
+        state.queue = next
+        break
+      case 'next':
+      case 'remove':
+        if (!state.queue[m.index]) return
+        const [item] = state.queue.splice(m.index, 1)
+        if (m.action === 'next') {
+          if (!item) return
+          change(item)
+          link?.publish('media', item)
+        }
+        break
+      default:
+        return
+    }
+    link?.publish('queue', state.queue)
+  }
+  async function onPlayer(m: Action, id: number) {
+    if (m.event === 'list') {
+      frames.set(id, m.videos.slice(0, 50))
+      const empty = !state.videos.length
+      state.videos = [...frames.values()].flat()
+      if (empty && m.videos.length) {
+        frame = id
+        state.index = m.index
+        overlay()
+        apply(true)
+      }
+    }
+    if (id !== frame) return
+    switch (m.event) {
+      case 'play':
+        if (!validPlay(m.play)) return
+        if (state.hostOnly && !isHost()) return apply(true)
+        anchor = { ...m.play, at: m.play.at + (link?.offset ?? 0) }
+        link?.publish('play', anchor)
+        break
+      case 'status':
+        report(m.status)
+        break
+      case 'reaction':
+        reaction(m.text)
+        break
+      case 'resync':
+        apply(true)
+        break
+      case 'media':
+        await navigation()
+        break
+    }
+  }
+  async function navigation() {
+    if (tab === undefined || !state.following) return
+    const t = await browser.tabs.get(tab)
+    if (t.id !== tab || t.status !== 'complete' || t.url === 'about:blank') return
+    let next: Media | undefined
+    try {
+      next = media(t.url ?? '', t.title ?? 'Video')
+    } catch {}
+    if (next?.url === state.media?.url) return
+    if (next && state.media && isHost() && safeFollowWithConsent(state.media, next)) {
+      state.media = next
+      anchor = undefined
+      link?.publish('media', next)
+      void save()
+      void player('sample')
+    } else {
+      detach()
+      state.following = false
+      report()
+      void save()
+    }
+  }
+  function safeFollowWithConsent(previous: Media, next: Media) {
+    const u = new URL(next.url)
+    return (
+      u.origin === new URL(previous.url).origin &&
+      /(^|\.)youtube\.com$/.test(u.hostname) &&
+      ((u.pathname === '/watch' && u.searchParams.has('v')) || u.pathname.startsWith('/shorts/'))
+    )
+  }
+  const restored = browser.storage.session.get('session').then(({ session }) => {
+    if (!session) return
+    const saved = session as Session
+    state = saved.state
+    credentials = saved.credentials
+    tab = saved.tab
+    state.connected = false
+    connect()
+  })
+  browser.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (sender.id !== browser.runtime.id || !message || typeof message !== 'object') return
+    const m = message as Action
+    if (m.type === 'ui' && sender.url === browser.runtime.getURL('/popup.html')) {
+      return restored
+        .then(() => ui(m))
+        .catch(fail)
+        .then(() => state)
+    }
+    if (m.type === 'player' && sender.tab?.id !== undefined && sender.tab.id === tab && state.following)
+      void onPlayer(m, sender.frameId ?? 0).catch(fail)
+  })
+  browser.tabs.onUpdated.addListener((id, info) => {
+    if (id !== tab || !state.following || info.status !== 'complete') return
+    frames.clear()
+    state.videos = []
+    void navigation()
+      .then(() => inject())
+      .catch(fail)
+  })
+  browser.tabs.onRemoved.addListener((id) => {
+    if (id === tab) {
+      tab = undefined
+      state.following = false
+      report()
+      void save()
+    }
+  })
+  browser.commands.onCommand.addListener((name) => {
+    if (name === 'resync') void restored.then(resync)
+  })
+  browser.permissions.onRemoved.addListener(({ origins }) => {
+    if (tab === undefined || !origins?.length) return
+    detach()
+    state.following = false
+    report()
+    void save()
+  })
+})
