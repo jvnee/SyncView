@@ -1,7 +1,7 @@
 ![SyncView](docs/banner.svg)
 
 <p align="center">Watch the same video with up to 12 people. When someone pauses, everyone pauses.</p>
-<p align="center"><a href="#watch-together">How to watch</a> · <a href="#installation">Installation</a> · <a href="https://join.syncview.workers.dev/indicators">Player icons</a> · <a href="https://join.syncview.workers.dev/privacy">Privacy</a></p>
+<p align="center"><a href="https://join.syncview.workers.dev/features">Features</a> · <a href="#watch-together">How to watch</a> · <a href="#installation">Installation</a> · <a href="https://join.syncview.workers.dev/indicators">Player icons</a> · <a href="https://join.syncview.workers.dev/privacy">Privacy</a></p>
 
 ![Chat, a five-person room and settings in SyncView](docs/showcase.png)
 
