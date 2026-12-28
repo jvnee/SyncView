@@ -7,13 +7,15 @@
 
 ## Watch together
 
-For a named room, enter your nickname, a room name and a password of at least eight characters. Choose **Create room**. Friends enter the same room name and password, then choose **Join room**. You can create the room before opening a video. Use a fresh password each time you reuse a name.
+Enter your nickname and a room name, then choose **Create room**. Friends can use your invite link or enter the room name and choose **Join room**. You can create the room before opening a video.
+
+Passwords are optional. Without one, anyone who guesses the room name can join unless you restrict access. If you set a password, friends need it even when they use the link.
 
 For a private invite link, leave the room name blank.
 
 1. Open a video, click SyncView and enter your name.
 2. Choose **Start watching together**. Add a password first if you want one.
-3. Send the invite privately. Share the password separately.
+3. Send the invite privately. If you set a password, share it separately.
 4. Friends open the invite, click SyncView and choose **Join room**, then **Watch**.
 
 Everyone needs the extension and access to the video. Each browser streams directly from the video site. If a browser blocks autoplay, press Play once.

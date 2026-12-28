@@ -488,7 +488,9 @@ export default defineBackground(() => {
           if (message === 'Room has ended.')
             return reset('Room not found. Check the name or ask the host to create it.')
           if (message === 'Check your invite and password.')
-            return reset('Incorrect room password. Try again.')
+            return reset(
+              state.passwordSet ? 'Incorrect room password. Try again.' : 'Enter the room password.',
+            )
         }
         if (
           fatal ||
@@ -517,7 +519,7 @@ export default defineBackground(() => {
     try {
       const roomName = (!reuse && m.roomName?.trim()) || undefined
       const invite = roomName
-        ? await namedInvite(origin, roomName, m.password)
+        ? await namedInvite(origin, roomName)
         : create
           ? origin + '/j/' + random(16) + '#' + random()
           : m.invite.trim()

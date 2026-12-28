@@ -12,23 +12,11 @@ const translations: Record<string, [string, string, string, string]> = {
     'Nom du salon (facultatif)',
     'Raumname (optional)',
   ],
-  'Password (8 characters or more)': [
-    'كلمة المرور (٨ أحرف على الأقل)',
-    'Contraseña (mínimo 8 caracteres)',
-    'Mot de passe (8 caractères minimum)',
-    'Passwort (mindestens 8 Zeichen)',
-  ],
   'Enter the room password.': [
     'أدخل كلمة مرور الغرفة.',
     'Introduce la contraseña de la sala.',
     'Saisissez le mot de passe du salon.',
     'Gib das Raumpasswort ein.',
-  ],
-  'Named rooms need a password of at least 8 characters.': [
-    'أدخل كلمة مرور من ٨ أحرف على الأقل.',
-    'Usa al menos 8 caracteres.',
-    'Utilisez au moins 8 caractères.',
-    'Verwende mindestens 8 Zeichen.',
   ],
   'That room already exists. Choose Join room.': [
     'الغرفة موجودة بالفعل. اختر الانضمام.',
@@ -66,11 +54,11 @@ const translations: Record<string, [string, string, string, string]> = {
     'Détecter les lecteurs intégrés',
     'Eingebettete Player suchen',
   ],
-  'Create the room first. Friends can join with the same room name and password.': [
-    'أنشئ الغرفة أولًا. يمكن لأصدقائك الانضمام باسم الغرفة وكلمة المرور نفسيهما.',
-    'Primero crea la sala. Tus amigos pueden entrar con el mismo nombre de sala y contraseña.',
-    'Créez le salon. Vos amis peuvent le rejoindre avec le même nom de salon et le même mot de passe.',
-    'Erstelle zuerst den Raum. Freunde können mit demselben Raumnamen und Passwort beitreten.',
+  'Friends can join by name or link. Without a password, anyone who guesses the name can join.': [
+    'يمكن للأصدقاء الانضمام بالاسم أو الرابط. بدون كلمة مرور، يمكن لأي شخص يخمّن الاسم الدخول.',
+    'Tus amigos pueden entrar con el nombre o el enlace. Sin contraseña, cualquiera que adivine el nombre puede entrar.',
+    'Vos amis peuvent rejoindre le salon avec son nom ou son lien. Sans mot de passe, toute personne qui devine le nom peut entrer.',
+    'Freunde können per Name oder Link beitreten. Ohne Passwort kann jeder rein, der den Namen errät.',
   ],
   'Incorrect password or invite. Check both and try again.': [
     'تحقق من كلمة المرور ورابط الدعوة.',

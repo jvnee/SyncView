@@ -62,12 +62,15 @@ test('connection keys stay private and work with existing rooms', async () => {
   assert.equal(await open(keys, room, first), 'hello')
 })
 
-test('room names work across casing and whitespace and require a password', async () => {
+test('room names ignore casing and extra spaces and work without a password', async () => {
   const origin = 'https://example.com'
-  const invite = await namedInvite(origin, '  Friday  Night ', 'movie-night')
-  assert.equal(invite, await namedInvite(origin, 'friday night', 'movie-night'))
-  assert.notEqual(invite, await namedInvite(origin, 'saturday', 'movie-night'))
+  const invite = await namedInvite(origin, '  Friday  Night ')
+  assert.equal(invite, await namedInvite(origin, 'friday night'))
+  assert.notEqual(invite, await namedInvite(origin, 'saturday'))
   assert.equal(parseInvite(invite, origin).room.length, 22)
-  await assert.rejects(namedInvite(origin, 'night', ''), /password/)
-  await assert.rejects(namedInvite(origin, 'https://bad.example', 'movie-night'), /room name/)
+  const { room, secret } = parseInvite(invite, origin)
+  const open = await derive(room, secret, '')
+  const locked = await derive(room, secret, 'x')
+  assert.notEqual(open.auth, locked.auth)
+  await assert.rejects(namedInvite(origin, 'https://bad.example'), /room name/)
 })

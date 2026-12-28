@@ -166,11 +166,12 @@ function screens() {
   el('origin').hidden = named && !publicVideo(currentVideo)
   el('password-summary').hidden = named
   if (named) (el('protection') as HTMLDetailsElement).open = true
-  field('password').setAttribute('aria-required', String(named))
-  set('password-label', named ? 'Password (8 characters or more)' : 'Password (optional)')
   if (named) {
     set('page-title', 'Create or join a room')
-    set('intro', 'Create the room first. Friends can join with the same room name and password.')
+    set(
+      'intro',
+      'Friends can join by name or link. Without a password, anyone who guesses the name can join.',
+    )
     set('connect', 'Create room')
     return
   }
@@ -600,17 +601,6 @@ el('welcome').onsubmit = async (event) => {
   const password = field('password').value
   const roomName = !byInvite ? field('roomName').value.trim() : ''
   if (roomName) {
-    if (password.trim().length < 8) {
-      ;(el('protection') as HTMLDetailsElement).open = true
-      set(
-        'error',
-        password.trim()
-          ? 'Named rooms need a password of at least 8 characters.'
-          : 'Enter the room password.',
-      )
-      field('password').focus()
-      return
-    }
     if (event.submitter !== button('joinNamed')) return void send('start', { name, password, roomName })
     return confirmAction(
       'Join this room?',
