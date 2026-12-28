@@ -216,7 +216,8 @@ export function attach() {
       apply(true)
       return
     }
-    if (event.type !== 'ratechange' && playback) {
+    // A pause or seek can arrive before a queued ratechange. Only undo our own nudge.
+    if (event.type !== 'ratechange' && playback && isEcho('ratechange', play, applied)) {
       play.rate = playback.rate
       if (play.rate !== video.playbackRate) video.playbackRate = play.rate
     }

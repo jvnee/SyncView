@@ -251,6 +251,18 @@ async function run() {
     document.querySelector('video').playbackRate = 1.25
   })
   await second.waitForFunction(() => document.querySelector('video').playbackRate === 1.25)
+  await playback(video, 'play')
+  await second.waitForFunction(() => !document.querySelector('video').paused)
+  await second.evaluate(() => {
+    const player = document.querySelector('video')
+    player.pause()
+    player.currentTime = 4
+    player.playbackRate = 1
+  })
+  await video.waitForFunction(() => {
+    const player = document.querySelector('video')
+    return player.paused && Math.abs(player.currentTime - 4) < 0.1 && player.playbackRate === 1
+  })
   await host.send('enqueue', { url: url + 'episode2', title: 'Next episode' })
   await guest.waitFor('queue', (s) => s.queue[0]?.title === 'Next episode')
   if (process.env.SCREENSHOT_DIR) {
