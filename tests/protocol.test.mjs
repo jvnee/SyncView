@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { random, derive, seal, open, media, parseInvite } from '../lib/protocol.ts'
+import { random, derive, seal, open, media, parseInvite } from '../extension/lib/protocol.ts'
 
 test('only matching room keys can read authenticated content', async () => {
   const room = random(16), secret = random()

@@ -3,11 +3,11 @@ import { correction, isEcho } from './lib/sync'
 import type { Play as Playback } from './lib/types'
 
 type Command =
-  | { type: 'apply', play: Playback, force: boolean, joining?: boolean }
-  | { type: 'hold', paused: boolean }
-  | { type: 'highlight' | 'pick', index: number }
-  | { type: 'overlay', enabled: boolean, text: string }
-  | { type: 'report' | 'sample' | 'detach' }
+  | { type: 'apply'; play: Playback; force: boolean; joining?: boolean }
+  | { type: 'hold'; paused: boolean }
+  | { type: 'highlight' | 'pick'; index: number }
+  | { type: 'overlay'; enabled: boolean; text: string }
+  | { type: 'report' | 'sample' | 'detach' | 'diagnostics' | 'release' }
 
 function mediaId() {
   const url = new URL(location.href)
@@ -71,38 +71,52 @@ export function attach() {
     panel?.remove()
     if (!overlay && !blocked) return
     panel = document.createElement('div')
-    panel.style.cssText = 'all:initial;position:fixed;right:16px;bottom:68px;z-index:2147483647;max-width:90vw'
+    panel.style.cssText =
+      'all:initial;position:fixed;right:16px;bottom:68px;z-index:2147483647;max-width:90vw'
     const root = panel.attachShadow({ mode: 'closed' })
     const strip = document.createElement('div')
-    strip.style.cssText = 'font:14px system-ui;color:white;background:#141414;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-radius:12px;overflow-wrap:anywhere'
+    strip.style.cssText =
+      'font:14px system-ui;color:white;background:#141414;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-radius:12px;overflow-wrap:anywhere'
     strip.textContent = blocked ? 'SyncView' : (message || status).slice(0, 100)
     root.append(strip)
     function button(label: string, action: () => void) {
       const button = document.createElement('button')
-      button.style.cssText = 'cursor:pointer;border:none;border-radius:6px;background:#ffffff;color:#111111;padding:7px 10px;font:600 14px system-ui'
+      button.style.cssText =
+        'cursor:pointer;border:none;border-radius:6px;background:#ffffff;color:#111111;padding:7px 10px;font:600 14px system-ui'
       button.textContent = label
-      button.onclick = event => {
+      button.onclick = (event) => {
         if (event.isTrusted) action()
       }
       strip.append(button)
     }
-    if (blocked) button('Click to join playback', () => {
-      blocked = false
-      apply(true)
-      update()
-    })
+    if (blocked)
+      button('Click to join playback', () => {
+        blocked = false
+        apply(true)
+        update()
+      })
     else {
       button('Resync me', () => send('resync'))
       for (const text of ['👍', '❤️', '😂']) button(text, () => send('reaction', { text }))
-      button('Hide', () => { overlay = false; draw() })
+      button('Hide', () => {
+        overlay = false
+        draw()
+      })
     }
     const container = document.fullscreenElement || document.documentElement
     container.append(panel)
   }
 
   function update(force = false) {
-    const next = !video ? 'No video found' : ad ? 'In an ad' : blocked ?
-      'Click to join playback' : buffering ? 'Buffering' : 'In sync'
+    const next = !video
+      ? 'No video found'
+      : ad
+        ? 'In an ad'
+        : blocked
+          ? 'Click to join playback'
+          : buffering
+            ? 'Buffering'
+            : 'In sync'
     if (!force && next === status) return
     status = next
     send('status', { status })
@@ -111,9 +125,13 @@ export function attach() {
 
   function report() {
     send('list', {
-      videos: videos.map((v, i) => 'Video ' + (i + 1) +
-        (v.videoWidth ? ' · ' + v.videoWidth + '×' + v.videoHeight : '') +
-        (v.paused ? '' : ' · Playing')),
+      videos: videos.map(
+        (v, i) =>
+          'Video ' +
+          (i + 1) +
+          (v.videoWidth ? ' · ' + v.videoWidth + '×' + v.videoHeight : '') +
+          (v.paused ? '' : ' · Playing'),
+      ),
       index: video ? videos.indexOf(video) : -1,
     })
     update(true)
@@ -144,11 +162,15 @@ export function attach() {
     applied = { time: target, rate, paused: p.paused, at: now }
     if (seek !== undefined && Math.abs(target - v.currentTime) >= 0.06) v.currentTime = target
     if (Math.abs(v.playbackRate - rate) >= 0.001) {
-      try { v.playbackRate = rate } catch { applied.rate = v.playbackRate }
+      try {
+        v.playbackRate = rate
+      } catch {
+        applied.rate = v.playbackRate
+      }
     }
     if (p.paused) v.pause()
     else if (v.paused) {
-      void v.play().catch(error => {
+      void v.play().catch((error) => {
         if (disposed || video !== v || p !== playback || error.name !== 'NotAllowedError') return
         blocked = true
         update()
@@ -206,19 +228,27 @@ export function attach() {
     for (const event of ['play', 'pause', 'seeked', 'ratechange']) {
       next.addEventListener(event, control, options)
     }
-    next.addEventListener('waiting', () => {
-      window.clearTimeout(waitingTimer)
-      waitingTimer = window.setTimeout(() => {
-        if (next.readyState >= 3 || ad || next.paused) return
-        buffering = true
-        update()
-      }, 350)
-    }, options)
+    next.addEventListener(
+      'waiting',
+      () => {
+        window.clearTimeout(waitingTimer)
+        waitingTimer = window.setTimeout(() => {
+          if (next.readyState >= 3 || ad || next.paused) return
+          buffering = true
+          update()
+        }, 350)
+      },
+      options,
+    )
     for (const event of ['playing', 'canplay', 'ended']) {
-      next.addEventListener(event, () => {
-        buffering = false
-        update()
-      }, options)
+      next.addEventListener(
+        event,
+        () => {
+          buffering = false
+          update()
+        },
+        options,
+      )
     }
     function ready() {
       checkAd()
@@ -232,21 +262,32 @@ export function attach() {
   }
 
   const found = new Set<HTMLVideoElement>()
-  const observer = new MutationObserver(records => {
+  const observer = new MutationObserver((records) => {
     const before = found.size
+    const visited = new Set<Element>()
     for (const record of records) {
+      if (record.target instanceof Element && visited.has(record.target)) continue
       for (const node of record.addedNodes) {
-        if (node instanceof Element && node !== panel && node.isConnected) scan(node)
+        if (node instanceof Element && node !== panel && node.isConnected && !visited.has(node)) {
+          visited.add(node)
+          scan(node)
+        }
       }
     }
-    if (before !== found.size || videos.some(v => !v.isConnected)) refresh()
+    if (before !== found.size || videos.some((v) => !v.isConnected)) refresh()
   })
 
   function scan(root: Document | Element | ShadowRoot) {
     if (!(root instanceof Element)) observer.observe(root, { subtree: true, childList: true })
     if (root instanceof HTMLVideoElement) found.add(root)
     if (root instanceof Element && root.shadowRoot) scan(root.shadowRoot)
-    for (const node of root.querySelectorAll('*')) {
+    if (root instanceof Element && !root.firstElementChild) return
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
+    for (
+      let node = walker.nextNode() as Element | null;
+      node;
+      node = walker.nextNode() as Element | null
+    ) {
       if (node instanceof HTMLVideoElement) found.add(node)
       if (node.shadowRoot) scan(node.shadowRoot)
     }
@@ -255,15 +296,38 @@ export function attach() {
   function refresh() {
     for (const v of found) if (!v.isConnected) found.delete(v)
     videos = Array.from(found).slice(0, 32)
-    const next = pinned && video?.isConnected ? video : videos.reduce<HTMLVideoElement | undefined>(
-      (best, v) => !best || visibleScore(v) > visibleScore(best) ? v : best, undefined)
+    const next =
+      pinned && video?.isConnected
+        ? video
+        : videos.reduce<HTMLVideoElement | undefined>(
+            (best, v) => (!best || visibleScore(v) > visibleScore(best) ? v : best),
+            undefined,
+          )
     if (next !== video) select(next)
     report()
   }
 
   function receive(command: Command) {
     switch (command.type) {
-      case 'detach': detach(); break
+      case 'diagnostics': {
+        if (!video || ad || !video.readyState) return
+        const time = video.currentTime
+        let buffered = 0
+        const ranges = video.buffered
+        for (let i = 0; i < ranges.length; i++)
+          if (ranges.start(i) <= time && ranges.end(i) >= time) buffered = ranges.end(i) - time
+        return Promise.resolve({ time, buffered, at: Date.now() })
+      }
+      case 'release':
+        if (video && playback && !ad && video.playbackRate !== playback.rate)
+          video.playbackRate = playback.rate
+        playback = applied = undefined
+        blocked = overlay = pendingSample = false
+        draw()
+        break
+      case 'detach':
+        detach()
+        break
       case 'highlight':
         if (videos[command.index]) highlight(videos[command.index]!)
         break
@@ -279,18 +343,23 @@ export function attach() {
         message = command.text
         draw()
         break
-      case 'report': report(); break
-      case 'sample': sample(); break
+      case 'report':
+        report()
+        break
+      case 'sample':
+        sample()
+        break
       case 'hold':
         if (video && !ad && video.paused !== command.paused) {
           const held = video
           if (command.paused) held.pause()
-          else void held.play().catch(() => {
-            if (held !== video || disposed) return
-            playback = { ...snapshot(held), paused: false }
-            blocked = true
-            update()
-          })
+          else
+            void held.play().catch(() => {
+              if (held !== video || disposed) return
+              playback = { ...snapshot(held), paused: false }
+              blocked = true
+              update()
+            })
         }
         break
       case 'apply':
@@ -316,7 +385,7 @@ export function attach() {
     checkAd()
     if (videos.length > 1 && !pinned && video) {
       const score = visibleScore(video)
-      if (videos.some(v => v !== video && visibleScore(v) > score)) refresh()
+      if (videos.some((v) => v !== video && visibleScore(v) > score)) refresh()
     }
     if (!buffering && !video?.seeking && !video?.ended) apply(false)
   }, 1500)
@@ -340,4 +409,3 @@ export function attach() {
   scan(document)
   refresh()
 }
-

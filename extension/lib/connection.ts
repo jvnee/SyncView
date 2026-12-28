@@ -39,6 +39,9 @@ export class Connection {
   private history = new Map<string, number>()
   private pending = Promise.resolve()
   private rtt = Infinity
+  get latency() {
+    return Number.isFinite(this.rtt) ? this.rtt : undefined
+  }
   offset = 0
   constructor(
     private origin: string,
@@ -48,6 +51,7 @@ export class Connection {
 
   connect(create = false) {
     this.close()
+    this.rtt = Infinity
     const { auth, room, token } = this.credentials
     const ws = (this.socket = new WebSocket(this.origin.replace(/^http/, 'ws') + '/ws/' + room))
     let inbox = Promise.resolve()

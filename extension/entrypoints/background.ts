@@ -7,6 +7,7 @@ import { expectedTime } from '../lib/sync'
 
 function initial(): State {
   return {
+    unread: 0,
     ready: false,
     adjustment: 0,
     muted: false,
@@ -34,6 +35,11 @@ function initial(): State {
   }
 }
 type Session = { state: State; credentials: Credentials; tab?: number }
+type Recent = Pick<State, 'name' | 'invite' | 'passwordSet'> & {
+  credentials: Credentials
+  site: string
+  until: number
+}
 const reactions = ['👍', '❤️', '😂', '👏', '😮']
 const waiting = ['Buffering', 'In an ad']
 function validPlay(p: Play) {
@@ -75,6 +81,34 @@ type Action = {
 export default defineBackground(() => {
   const origin = new URL(browser.runtime.getManifest().homepage_url!).origin
   let state = initial()
+  let recent: Recent | undefined
+  const popupUrl = browser.runtime.getURL('/popup.html')
+  const viewers = new Set<(snapshot: State) => void>()
+  function push() {
+    for (const render of viewers) render(state)
+  }
+  function badge(count: number) {
+    if (state.unread === count) return
+    state.unread = count
+    void browser.action.setBadgeText({ text: count ? (count > 99 ? '99+' : String(count)) : '' })
+  }
+  let expiry: ReturnType<typeof setTimeout> | undefined
+  function forget() {
+    clearTimeout(expiry)
+    recent = undefined
+    delete state.recent
+    void browser.storage.session.remove('recent')
+  }
+  function offerRejoin() {
+    if (recent && recent.until > Date.now()) {
+      state.recent = { site: recent.site, until: recent.until }
+      clearTimeout(expiry)
+      expiry = setTimeout(() => {
+        forget()
+        push()
+      }, recent.until - Date.now())
+    } else if (recent) forget()
+  }
   let tab: number | undefined
   let credentials: Credentials | undefined
   let link: Connection | undefined
@@ -98,6 +132,7 @@ export default defineBackground(() => {
     })
   const fail = (e: unknown) => {
     state.error = e instanceof Error ? e.message : 'Something went wrong.'
+    push()
   }
   function player(type: string, extra: object = {}, target = frame) {
     if (tab === undefined) return
@@ -111,13 +146,16 @@ export default defineBackground(() => {
     frame = 0
   }
   function reset(message = '') {
+    badge(0)
     link?.close()
     detach()
     tab = credentials = link = anchor = undefined
     held = ignored = false
     status = 'No video found'
     state = { ...initial(), error: message }
+    offerRejoin()
     void browser.storage.session.remove('session')
+    push()
   }
   function apply(force = false, joining = false) {
     if (anchor && state.following)
@@ -169,6 +207,7 @@ export default defineBackground(() => {
       suggestion: me.suggestion,
     })
     checkWait()
+    push()
   }
   function summary(room: Summary, id?: string) {
     if (id) state.id = id
@@ -178,9 +217,12 @@ export default defineBackground(() => {
     )
     Object.assign(state, { host, locked, hostOnly, wait, members })
     checkWait()
+    push()
   }
-  function chat(name: string, text: string) {
-    state.chat = [...state.chat.slice(-99), { name, text }]
+  function chat(name: string, text: string, own = true) {
+    state.chat = [...state.chat.slice(-99), { name, text, at: Date.now(), own }]
+    if (!own) badge(state.unread + 1)
+    push()
   }
   function safeFollow(previous: Media | null, next: Media) {
     const url = new URL(next.url)
@@ -256,9 +298,9 @@ export default defineBackground(() => {
       member.suggestion = v.suggestion ? media(v.suggestion.url, v.suggestion.title) : undefined
       checkWait()
     } else if (member && typeof value === 'string' && value.length <= 500) {
-      if (kind === 'chat') chat(member.name, value)
+      if (kind === 'chat') chat(member.name, value, false)
       if (kind === 'reaction' && !state.muted && reactions.includes(value)) {
-        chat(member.name, value)
+        chat(member.name, value, false)
         overlay(value)
       }
     }
@@ -291,6 +333,7 @@ export default defineBackground(() => {
         }
         state.following = false
         state.error = 'Could not reach the player. Check site access and try again.'
+        push()
         return
       }
     }
@@ -303,9 +346,13 @@ export default defineBackground(() => {
     state.connecting = true
     link = new Connection(origin, credentials, {
       summary,
-      data,
+      data(sender, kind, value, snapshot) {
+        data(sender, kind, value, snapshot)
+        if (kind === 'queue' || kind === 'status' || kind === 'media') push()
+      },
       resync: () => apply(true),
       ready(created) {
+        forget()
         Object.assign(state, { connected: true, connecting: false, error: '' })
         if (created && state.media) {
           link?.publish('media', state.media)
@@ -323,6 +370,7 @@ export default defineBackground(() => {
         if (message.includes('Retrying') || message.includes('Reconnecting')) {
           state.connected = state.connecting = false
         }
+        push()
       },
     })
     link.connect(create)
@@ -385,6 +433,7 @@ export default defineBackground(() => {
     for (const [id, videos] of frames) {
       if (cursor < videos.length) {
         if (highlight) return player('highlight', { index: cursor }, id)
+        if (id !== frame) void player('release')
         frame = id
         state.index = index
         void player('pick', { index: cursor })
@@ -396,9 +445,56 @@ export default defineBackground(() => {
     }
   }
   async function ui(m: Action) {
-    if (m.action === 'state') return
+    if (m.action === 'state') {
+      if (recent && recent.until <= Date.now()) forget()
+      return
+    }
     state.error = ''
     switch (m.action) {
+      case 'read':
+        badge(0)
+        return
+      case 'forgetRoom':
+        forget()
+        return
+      case 'rejoin': {
+        if (state.invite || starting) return
+        if (!recent || recent.until <= Date.now()) {
+          forget()
+          throw Error('This shortcut expired. Use the original invite.')
+        }
+        const { name, invite, passwordSet, credentials: saved } = recent
+        forget()
+        credentials = { ...saved, token: random() }
+        state = { ...initial(), name, invite, passwordSet }
+        connect()
+        return
+      }
+      case 'scan': {
+        if (!state.following) return
+        await inject()
+        return
+      }
+      case 'diagnostics': {
+        const room = link
+        const result = (await player('diagnostics')) as
+          { time: number; at: number; buffered: number } | undefined
+        if (room !== link) return
+        state.diagnostics = {
+          latency: room?.latency,
+          buffered: result?.buffered,
+          drift:
+            anchor && result
+              ? Math.round(
+                  1000 *
+                    (result.time -
+                      state.adjustment -
+                      expectedTime(anchor, result.at + (room?.offset ?? 0))),
+                )
+              : undefined,
+        }
+        return
+      }
       case 'focus':
         if (tab !== undefined) {
           const target = await browser.tabs.update(tab, { active: true })
@@ -455,6 +551,17 @@ export default defineBackground(() => {
         connect(!state.id && state.following)
         return
       case 'leave':
+        if (state.connected && !isHost() && credentials && state.media) {
+          recent = {
+            name: state.name,
+            invite: state.invite,
+            passwordSet: state.passwordSet,
+            credentials,
+            site: new URL(state.media.url).hostname,
+            until: Date.now() + 10 * 60_000,
+          }
+          await browser.storage.session.set({ recent })
+        }
         link?.send({ type: 'leave' })
         reset()
         return
@@ -496,6 +603,26 @@ export default defineBackground(() => {
     }
     if (!isHost()) return
     switch (m.action) {
+      case 'share': {
+        const session = link
+        const [selected] = await browser.tabs.query({ active: true, currentWindow: true })
+        if (!selected?.id || !selected.url || session !== link || !isHost() || !state.connected)
+          throw Error('Reconnect and choose a video tab.')
+        const item = media(selected.url, selected.title || 'Video')
+        if (item.url !== m.url || item.url.startsWith(origin + '/j/'))
+          throw Error('The tab changed. Check the video and try again.')
+        if (item.url === state.media?.url) return
+        detach()
+        clearPosition()
+        anchor = undefined
+        tab = selected.id
+        state.following = true
+        state.media = item
+        link?.publish('media', item)
+        report('Loading')
+        await save()
+        return inject()
+      }
       case 'settings':
         link?.send({ type: 'settings', locked: m.locked, hostOnly: m.hostOnly, wait: m.wait })
         return
@@ -545,9 +672,13 @@ export default defineBackground(() => {
     }
     link?.publish('queue', state.queue)
   }
-  async function onPlayer(m: Action, id: number) {
+  async function onPlayer(m: Action, id: number, frameUrl?: string) {
     if (m.event === 'list') {
-      frames.set(id, m.videos.slice(0, 50))
+      const host = id && frameUrl && frameUrl.startsWith('https://') ? new URL(frameUrl).hostname : ''
+      frames.set(
+        id,
+        m.videos.slice(0, 50).map((label) => (id ? (host || 'Embedded player') + ' · ' + label : label)),
+      )
       const empty = !state.videos.length
       state.videos = [...frames.values()].flat()
       if (empty && m.videos.length) {
@@ -556,6 +687,14 @@ export default defineBackground(() => {
         overlay()
         apply(true, true)
       }
+      if (id === frame) {
+        state.index = m.index
+        for (const [other, list] of frames) {
+          if (other === id) break
+          state.index += list.length
+        }
+      }
+      push()
     }
     if (id !== frame) return
     switch (m.event) {
@@ -616,26 +755,50 @@ export default defineBackground(() => {
       ((u.pathname === '/watch' && u.searchParams.has('v')) || u.pathname.startsWith('/shorts/'))
     )
   }
-  const restored = browser.storage.session.get('session').then(({ session }) => {
-    if (!session) return
-    const saved = session as Session
-    state = saved.state
-    credentials = saved.credentials
-    tab = saved.tab
-    state.connected = false
-    connect()
+  const restored = browser.storage.session
+    .get(['session', 'recent'])
+    .then(({ session, recent: savedRecent }) => {
+      if (!session && savedRecent) {
+        recent = savedRecent as Recent
+        offerRejoin()
+      }
+      if (!session) return
+      const saved = session as Session
+      state = saved.state
+      credentials = saved.credentials
+      tab = saved.tab
+      state.connected = false
+      connect()
+    })
+  browser.runtime.onConnect.addListener((port) => {
+    if (
+      port.name !== 'room-view' ||
+      port.sender?.id !== browser.runtime.id ||
+      port.sender.url !== popupUrl
+    )
+      return
+    const render = (snapshot: State) => port.postMessage(snapshot)
+    viewers.add(render)
+    port.onDisconnect.addListener(() => viewers.delete(render))
+    void restored.then(() => {
+      if (recent && recent.until <= Date.now()) forget()
+      if (viewers.has(render)) render(state)
+    })
   })
   browser.runtime.onMessage.addListener((message: unknown, sender) => {
     if (sender.id !== browser.runtime.id || !message || typeof message !== 'object') return
     const m = message as Action
-    if (m.type === 'ui' && sender.url === browser.runtime.getURL('/popup.html')) {
+    if (m.type === 'ui' && sender.url === popupUrl) {
       return restored
         .then(() => ui(m))
         .catch(fail)
-        .then(() => state)
+        .then(() => {
+          if (!['state', 'diagnostics', 'highlight'].includes(m.action)) push()
+          return state
+        })
     }
     if (m.type === 'player' && sender.tab?.id !== undefined && sender.tab.id === tab && state.following)
-      void onPlayer(m, sender.frameId ?? 0).catch(fail)
+      void onPlayer(m, sender.frameId ?? 0, sender.url).catch(fail)
   })
   browser.tabs.onUpdated.addListener((id, info) => {
     if (id !== tab || !state.following || !state.connected) return

@@ -27,6 +27,34 @@ function hostname(url: string) {
   }
 }
 
+function siteIcon(url: string) {
+  const host = hostname(url)
+  const holder = tag('span', host.charAt(0).toUpperCase(), 'favicon')
+  holder.setAttribute('aria-hidden', 'true')
+  if (!host) return holder
+  const icon = new Image(16, 16)
+  icon.alt = ''
+  icon.onload = () => holder.replaceChildren(icon)
+  if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) {
+    icon.src = '/youtube.svg'
+  } else if (browser.runtime.getManifest().permissions?.includes('favicon')) {
+    const cache = new URL('/_favicon/', location.href)
+    cache.searchParams.set('pageUrl', 'https://' + host + '/')
+    cache.searchParams.set('size', '32')
+    icon.src = cache.href
+  } else if (host === site && localIcon) {
+    icon.src = localIcon
+  }
+  return holder
+}
+function labelSite(id: string, url: string, text: string) {
+  const label = el(id)
+  if (label.dataset.label === text && label.childNodes.length) return
+  label.dataset.label = text
+  label.textContent = text
+  if (url) label.prepend(siteIcon(url))
+}
+let localIcon = ''
 let state: State
 let joining = false
 let options = false
@@ -72,7 +100,7 @@ function screens() {
   el('room').hidden = options || !state.invite
   set('settings', options ? 'Done' : 'Settings')
   el('settings').setAttribute('aria-expanded', String(options))
-  set('origin', joining ? 'Private room' : site)
+  labelSite('origin', joining ? '' : currentVideo, joining ? 'Private room' : site)
   set('page-title', joining ? 'Join a room' : page || 'Open a video to start')
   set(
     'intro',
@@ -86,9 +114,10 @@ function screens() {
   set('connect', state.connecting ? 'Connecting…' : joining ? 'Join room' : 'Start watching together')
 }
 
-function confirmAction(question: string, label: string, run: () => unknown) {
+function confirmAction(question: string, label: string, run: () => unknown, consequence = '') {
   const dialog = el('confirm') as HTMLDialogElement
   set('question', question)
+  set('consequence', consequence)
   set('approve', label)
   dialog.returnValue = ''
   dialog.onclose = () => {
@@ -104,7 +133,10 @@ for (const tab of tabs) {
       candidate.setAttribute('aria-pressed', String(tab === candidate))
       el(candidate.dataset.view!).hidden = tab !== candidate
     }
-    if (tab.dataset.view === 'chat') el('messages').scrollTop = el('messages').scrollHeight
+    if (tab.dataset.view === 'chat') {
+      el('messages').scrollTop = el('messages').scrollHeight
+      markRead()
+    }
   }
 }
 
@@ -121,8 +153,11 @@ function list(id: string, data: unknown, build: () => HTMLElement[]) {
 function render(next: State) {
   if (!state) field('name').value = next.name || 'Guest'
   if (state?.invite !== next.invite) {
+    for (const item of document.querySelectorAll<HTMLDetailsElement>('#people details'))
+      item.open = false
     const failedJoin = !!state?.invite && !next.invite && !state.connected && !!next.error
     if (state) joining = failedJoin
+    if ((el('confirm') as HTMLDialogElement).open) (el('confirm') as HTMLDialogElement).close('cancel')
     options = false
     el('fallback').hidden = true
     for (const id of ['manual', 'message', 'url', 'new-password', 'password']) field(id).value = ''
@@ -149,18 +184,35 @@ function render(next: State) {
       el(id).replaceChildren()
     keys.clear()
   }
+  el('recent').hidden = active || !state.recent || joining
+  if (state.recent) set('rejoin', 'Rejoin · ' + state.recent.site)
   if (!active) return
+  el('protected').hidden = !state.passwordSet
+  el('unread').hidden = !state.unread
+  set('unread', state.unread > 99 ? '99+' : String(state.unread))
+  markRead()
+  const d = state.diagnostics
+  set('latency', d?.latency == null ? 'Measuring…' : Math.round(d.latency) + ' ms')
   set(
+    'drift',
+    d?.drift == null
+      ? 'Unavailable'
+      : d.drift === 0
+        ? 'In sync'
+        : Math.abs(d.drift) + ' ms ' + (d.drift > 0 ? 'ahead' : 'behind'),
+  )
+  set('buffered', d?.buffered == null ? 'Unavailable' : d.buffered.toFixed(1) + ' s')
+  el('diagnostics').hidden = !state.following
+  labelSite(
     'site',
-    [
-      state.media && hostname(state.media.url),
-      state.locked && 'Locked',
-      state.passwordSet && 'Password protected',
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    state.media?.url || '',
+    [state.media && hostname(state.media.url), state.locked && 'Locked'].filter(Boolean).join(' · '),
   )
   set('title', state.media?.title || 'Waiting for a video')
+  el('follow').hidden = state.following || !state.media
+  el('share').hidden =
+    !host || !currentVideo || currentVideo === state.media?.url || currentVideo.startsWith(inviteBase)
+  for (const id of ['focus', 'follow', 'title', 'site']) el(id).title = state.media?.url || ''
   el('destination').hidden = state.following || !state.media
   el('useTab').hidden = !currentVideo || currentVideo !== state.media?.url
   el('resync').hidden = !state.following
@@ -228,27 +280,34 @@ function render(next: State) {
   const count = 'People (' + state.members.length + ')'
   if (tabs[0]?.textContent !== count) tabs[0]!.textContent = count
   list('members', [state.members, state.host, state.id], () =>
-    state.members.map((member) => {
-      const row = tag('div', '', 'row')
-      const me = member.id === state.id
-      row.append(
-        tag('span', Array.from(member.name)[0]?.toUpperCase() || '?', 'avatar'),
-        tag('bdi', member.name + (me ? ' (you)' : '')),
-      )
-      if (member.id === state.host) row.append(tag('small', 'Host'))
-      if (host && !me)
+    [...state.members]
+      .sort((a, b) => Number(b.id === state.host) - Number(a.id === state.host))
+      .map((member) => {
+        const row = tag('div', '', 'row')
+        const me = member.id === state.id
         row.append(
-          control('Make host', () =>
-            confirmAction('Give host controls to ' + member.name + '?', 'Transfer', () =>
-              send('transfer', { id: member.id }),
-            ),
-          ),
+          tag('span', Array.from(member.name)[0]?.toUpperCase() || '?', 'avatar'),
+          tag('bdi', member.name + (me ? ' (you)' : '')),
         )
-      row.append(tag('small', (member.ready ? 'Ready · ' : '') + member.status, 'end'))
-      return row
-    }),
+        if (member.id === state.host) row.append(tag('small', 'Host'))
+        if (host && !me) {
+          const transfer = control('···', () =>
+            confirmAction(
+              'Make ' + member.name + ' the host?',
+              'Make host',
+              () => send('transfer', { id: member.id }),
+              'They’ll control the room settings and can end the session for everyone.',
+            ),
+          )
+          transfer.title = 'Make ' + member.name + ' host'
+          transfer.setAttribute('aria-label', transfer.title)
+          row.append(transfer)
+        }
+        row.append(tag('small', (member.ready ? 'Ready · ' : '') + member.status, 'end'))
+        return row
+      }),
   )
-  el('picker').hidden = state.videos.length < 2
+  el('picker').hidden = !state.following
   el('missing').hidden =
     !state.following || state.members.find((m) => m.id === state.id)?.status !== 'No video found'
   list('videos', [state.videos, state.index], () =>
@@ -266,8 +325,17 @@ function render(next: State) {
   list('messages', state.chat, () =>
     state.chat.length
       ? state.chat.map((message) => {
-          const line = tag('div')
-          line.append(tag('b', message.name), tag('bdi', message.text))
+          const line = tag('div', '', message.own ? 'mine' : '')
+          line.tabIndex = 0
+          const time = new Date(message.at).toLocaleTimeString([], {
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+          line.append(
+            tag('b', message.own ? 'You' : message.name),
+            tag('time', time),
+            tag('bdi', message.text),
+          )
           return line
         })
       : [tag('p', 'No messages yet.')],
@@ -278,8 +346,10 @@ function render(next: State) {
       ? state.queue.map((item, index) => {
           const row = tag('div', '', 'row')
           const label = tag('div', item.title)
-          label.append(tag('br'), tag('small', hostname(item.url)))
-          row.append(label)
+          const domain = tag('small', hostname(item.url))
+          domain.prepend(siteIcon(item.url))
+          label.append(tag('br'), domain)
+          row.append(tag('span', String(index + 1), 'number'), label)
           if (host && index > 0) row.append(control('First', () => send('first', { index })))
           if (host)
             row.append(
@@ -310,6 +380,7 @@ async function copy() {
 
 el('mode').onclick = () => {
   joining = !joining
+  el('recent').hidden = joining || !state?.recent
   field('password').value = ''
   if (!joining) field('link').value = ''
   screens()
@@ -322,10 +393,14 @@ el('welcome').onsubmit = async (event) => {
   const password = field('password').value
   const raw = field('link').value.trim()
   const invite = /^[\w-]{22}#[\w-]{43}$/.test(raw) ? inviteBase + raw : raw
-  const ok = create
-    ? await send('start', { name, password })
-    : await send('join', { name, password, invite })
-  if (ok && create && state.invite) await copy()
+  if (!create)
+    return confirmAction(
+      'Join this room?',
+      'Join room',
+      () => send('join', { name, password, invite }),
+      'Everyone in the room will see your name. You choose whether to open the video.',
+    )
+  if ((await send('start', { name, password })) && state.invite) await copy()
 }
 el('copy').onclick = copy
 el('useTab').onclick = () => send('useTab')
@@ -334,11 +409,19 @@ el('continue').onclick = () => send('continue')
 el('resync').onclick = async () => {
   if (await send('resync')) notify('Requested the latest playback position.')
 }
+el('share').onclick = () => {
+  const url = currentVideo
+  confirmAction(
+    'Share this video?',
+    'Share',
+    () => send('share', { url }),
+    'Everyone will see the page title and link. ' + url,
+  )
+}
 el('follow').onclick = async () => {
   const url = state.media?.url
   if (!url || !url.startsWith('https://')) return
-  const permission =
-    field('access').value === 'all' ? allSites : { origins: ['https://' + hostname(url) + '/*'] }
+  const permission = { origins: ['https://' + hostname(url) + '/*'] }
   try {
     if (!(await browser.permissions.request(permission)))
       return notify('Allow video access to follow the room.')
@@ -348,7 +431,13 @@ el('follow').onclick = async () => {
     notify('Check site permissions in your browser.')
   }
 }
-el('end').onclick = () => confirmAction('End the room for everyone?', 'End room', () => send('end'))
+el('end').onclick = () =>
+  confirmAction(
+    'End the room for everyone?',
+    'End room',
+    () => send('end'),
+    'Everyone will disconnect and the invite will stop working.',
+  )
 el('leave').onclick = () => (state.id && state.id === state.host ? el('end').click() : send('leave'))
 el('rotate').onsubmit = (event) => {
   event.preventDefault()
@@ -402,6 +491,18 @@ el('rename').onsubmit = async (event) => {
     notify('You’re now ' + state.name + '.')
   }
 }
+const queueTab = document.querySelector<HTMLButtonElement>('[data-view=queue]')!
+function showQueue(enabled: boolean) {
+  queueTab.hidden = !enabled
+  field('showQueue').checked = enabled
+  if (!enabled && !el('queue').hidden) tabs[0]?.click()
+}
+showQueue(localStorage.getItem('showQueue') === 'true')
+field('showQueue').onchange = () => {
+  const enabled = field('showQueue').checked
+  localStorage.setItem('showQueue', String(enabled))
+  showQueue(enabled)
+}
 const system = matchMedia('(prefers-color-scheme: dark)')
 field('theme').value = localStorage.getItem('theme') || 'system'
 function theme() {
@@ -433,6 +534,7 @@ el('settings').onclick = () => {
   options = !options
   screens()
   if (options) void checkAccess()
+  else markRead()
 }
 
 async function init() {
@@ -443,6 +545,12 @@ async function init() {
   } catch {
     currentVideo = ''
   }
+  if (
+    tab?.favIconUrl &&
+    tab.favIconUrl.length < 64000 &&
+    /^data:image\/(png|jpeg|webp|x-icon);base64,/i.test(tab.favIconUrl)
+  )
+    localIcon = tab.favIconUrl
   site = hostname(url)
   page = site ? tab?.title || site : ''
   const shortcuts = await browser.commands.getAll().catch(() => [])
@@ -456,6 +564,30 @@ async function init() {
     field('link').value = url
   }
   await send('state')
-  window.setInterval(() => void send('state'), 1000)
+  subscribe()
+}
+function subscribe() {
+  const port = browser.runtime.connect({ name: 'room-view' })
+  port.onMessage.addListener(render)
+  port.onDisconnect.addListener(() => window.setTimeout(subscribe, 1000))
+}
+let reading = false
+function markRead() {
+  if (reading || !state?.unread || el('chat').hidden || el('room').hidden || document.hidden) return
+  reading = true
+  void browser.runtime.sendMessage({ type: 'ui', action: 'read' }).finally(() => {
+    reading = false
+  })
+}
+document.addEventListener('visibilitychange', markRead)
+for (const action of ['rejoin', 'forgetRoom', 'scan']) el(action).onclick = () => send(action)
+el('refresh').onclick = () => send('diagnostics')
+for (const details of document.querySelectorAll<HTMLDetailsElement>('#tools details')) {
+  details.ontoggle = () => {
+    if (!details.open) return
+    for (const other of document.querySelectorAll<HTMLDetailsElement>('#tools details'))
+      if (other !== details) other.open = false
+    if (details.id === 'diagnostics') void send('diagnostics')
+  }
 }
 void init()

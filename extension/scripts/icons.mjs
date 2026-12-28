@@ -1,7 +1,7 @@
 import {PNG} from 'pngjs'
 import {mkdirSync, writeFileSync} from 'node:fs'
 
-mkdirSync('public/icon',{recursive:true})
+mkdirSync('extension/public/icon',{recursive:true})
 for(const size of [16,32,48,96,128]){
   const image=new PNG({width:size,height:size})
   const scale=size===128 ? 0.75 : 0.95
@@ -19,5 +19,5 @@ for(const size of [16,32,48,96,128]){
     image.data.fill(Math.round(255*light/opacity),offset,offset+3)
     image.data[offset+3]=Math.round(255*opacity/64)
   }
-  writeFileSync('public/icon/'+size+'.png',PNG.sync.write(image))
+  writeFileSync('extension/public/icon/'+size+'.png',PNG.sync.write(image))
 }

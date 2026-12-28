@@ -1,6 +1,8 @@
 import { defineConfig } from 'wxt'
 
 export default defineConfig({
+  srcDir: 'extension',
+  publicDir: 'extension/public',
   zip: { excludeSources: ['dist/**', 'test-results/**', '*.log'] },
   manifest: ({ browser, mode }) => {
     const relay = mode === 'localdev' ? 'http://127.0.0.1:8787' : process.env.SYNCVIEW_RELAY
@@ -10,7 +12,12 @@ export default defineConfig({
       name: 'SyncView: Watch Together & Watch Party',
       description:
         'Watch videos in sync with friends. Start a watch party, share one link, and play, pause and seek together.',
-      permissions: ['activeTab', 'scripting', 'storage'],
+      permissions: [
+        'activeTab',
+        'scripting',
+        'storage',
+        ...(browser === 'firefox' ? [] : ['favicon' as const]),
+      ],
       optional_host_permissions: ['https://*/*'],
       homepage_url: relay + '/',
       content_security_policy: {

@@ -10,19 +10,38 @@ function page(privacy: boolean) {
   const title = privacy ? 'Your privacy' : 'Join a watch party'
   const body = privacy
     ? `
-    <p>SyncView sends encrypted video links, titles, playback events, names, chat, reactions, status and queue entries to your room. Everyone with a valid invite and any required password can read shared content. Keep your invite private.</p>
-    <p>The relay sees room and member IDs, connection times, event categories, message sizes and room settings. Cloudflare processes your IP address for networking and rate limits. The relay stores hashed access credentials and the latest encrypted playback, video and queue state. It keeps no chat history.</p>
-    <p>Rooms expire after 24 hours or ten minutes with nobody connected. Hosts can end a room sooner. No ads or analytics. Each viewer connects to their video provider directly.</p>`
-    : `
-    <p>Open SyncView in your browser toolbar. If the invite doesn't appear, copy the full address above and paste it into SyncView.</p>
-    <p>You'll need the extension installed in this browser. Ask your host for the current build if you don't have it yet.</p>
-    <a href="/privacy">Privacy</a>`
+    <p class="lead">Your browser encrypts what you share before it leaves your device. People in the room can read it. The SyncView server can’t.</p>
+    <aside><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><div><strong>Keep the invite private</strong><br>Anyone with the link and any required password can join an unlocked room. Share the password separately.</div></aside>
+    <section><h2>What friends see</h2><p>Your name, status, messages and reactions, plus the video link, title, playback controls and queue. Each person streams directly from the video site.</p></section>
+    <section><h2>What the server sees</h2><p>Room and member IDs, connection times, room settings, event types and message sizes. Cloudflare uses your IP address to route traffic and limit requests.</p></section>
+    <section><h2>What stays on file</h2><p>The server keeps hashed access credentials and the latest encrypted video link, title, playback position and queue. It saves no chat history.</p></section>
+    <section><h2>When rooms close</h2><p>Rooms expire after 24 hours or 10 minutes empty, whichever comes first. The host can end a room sooner.</p></section>
+    <section><h2>On a shared browser</h2><p>When you leave as a guest, SyncView keeps a rejoin shortcut in this browser session for up to 10 minutes. Anyone using this profile can use it. Choose <strong>Forget</strong> to remove it.</p></section>`
+    : `<p class="lead">Open SyncView in your browser toolbar and choose Join room.</p>
+    <section><h2>Missing the invite?</h2><p>Copy the full address from this tab and paste it into the extension. Keep the link private.</p></section>
+    <section><h2>Need SyncView?</h2><p>Ask your host for the extension and install it in this browser.</p></section><a href="/privacy">Your privacy</a>`
   return new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>${title} | SyncView</title>
-    <style>body{margin:12vh auto;padding:24px;max-width:32rem;font:17px/1.6 system-ui;color:#121212;background:#fafafa}a,b{color:#191919}h1{letter-spacing:-.04em;line-height:1.15}@media(prefers-color-scheme:dark){body{color:#eeeeee;background:#151515}a,b{color:#ffffff}}</style>
-    <main><b>SyncView</b><h1>${title}</h1>${body}</main></html>`,
+    <style>
+    :root{color-scheme:light dark;--bg:#fafafa;--text:#111;--sub:#505054;--line:#ddd;--card:#efefef}
+    @media(prefers-color-scheme:dark){:root{--bg:#101011;--text:#fafafa;--sub:#bcbcc2;--line:#303033;--card:#1e1e21}}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui}
+    main{max-width:700px;padding:32px 6vw 48px;margin:auto}
+    header,aside{display:flex;align-items:center;gap:10px}
+    header{font-weight:700;letter-spacing:-.05em;font-size:20px}
+    header span{margin-left:auto;font-size:12px;color:var(--sub);letter-spacing:0;font-weight:500}
+    h1{font-size:clamp(38px,6vw,56px);line-height:1.1;letter-spacing:-.06em;margin:44px 0 14px}
+    p{margin:0;color:var(--sub)}.lead{font-size:18px;max-width:620px;line-height:1.5}
+    aside{background:var(--card);border-radius:18px;margin:26px 0 12px;padding:20px;align-items:flex-start;gap:16px;color:var(--sub)}
+    svg{flex:none}aside svg{margin-top:2px}strong,a,svg{color:var(--text)}
+    section{display:grid;grid-template-columns:31% auto;gap:16px;padding:20px 0}
+    section+section{border-top:1px solid var(--line)}
+    h2{font-size:16px;letter-spacing:-.025em;margin:0}
+    @media(max-width:650px){section{display:block}h2{margin-bottom:6px}main{padding-top:22px}}
+    </style>
+    <main><header><svg width="34" height="26" viewBox="0 0 40 30"><path fill="currentColor" fill-rule="evenodd" d="M0 15Q20 -11 40 15Q20 41 0 15M16 8V22L27 15Z"/></svg>SyncView<span>No ads or analytics</span></header><h1>${title}</h1>${body}</main></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

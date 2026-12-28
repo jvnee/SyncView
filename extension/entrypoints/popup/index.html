@@ -8,8 +8,9 @@
   </head>
   <body>
     <header>
-      <img src="/icon/48.png" width="30" height="30" alt="" />
-      <strong>SyncView</strong>
+      <div class="brand">
+        <img src="/icon/48.png" width="30" height="30" alt="" /><strong>SyncView</strong>
+      </div>
       <button id="settings" class="compact" aria-expanded="false" aria-controls="options">
         Settings
       </button>
@@ -20,6 +21,13 @@
     <label id="fallback" hidden>Copy this private invite<input readonly id="manual" /></label>
 
     <main id="home" hidden>
+      <div hidden id="recent">
+        <div class="row">
+          <button id="rejoin" class="primary">Rejoin</button
+          ><button id="forgetRoom" class="compact">Forget</button>
+        </div>
+        <p>Available for 10 minutes in this browser session.</p>
+      </div>
       <small id="origin"></small>
       <h1 id="page-title"></h1>
       <p id="intro"></p>
@@ -44,23 +52,35 @@
     </main>
 
     <main id="room" hidden>
-      <small id="site"></small>
-      <h1 id="title"></h1>
+      <div class="now">
+        <div class="track">
+          <div class="meta">
+            <small id="site"></small>
+            <span id="protected" hidden tabindex="0" role="img" aria-label="Password protected">
+              <svg width="22" height="18" viewBox="0 0 26 20" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M0 2Q5 2 9 6L10 1L12 4H14L16 1L17 6Q21 2 26 2Q23 6 25 11Q20 10 19 15Q15 14 13 19Q11 14 7 15Q6 10 1 11Q3 6 0 2Z"
+                />
+                <path d="M11 9V8a2 2 0 0 1 4 0v1" fill="none" stroke="white" stroke-width="1.4" />
+                <rect x="10" y="9" width="6" height="4.5" fill="white" rx="1" /></svg
+              ><span role="tooltip">Password protected</span>
+            </span>
+          </div>
+          <h1 id="title"></h1>
+        </div>
+        <button class="compact primary watch" id="focus">Watch</button>
+        <button class="compact primary watch" id="follow">Watch</button>
+      </div>
+      <button hidden id="share">Share this tab instead</button>
       <div id="destination" hidden>
         <button id="useTab" hidden>Use this tab once</button>
-        <p>Choose where SyncView can control playback. You can change this in your browser later.</p>
-        <label
-          >Video access<select id="access">
-            <option value="site">This site only</option>
-            <option value="all">All HTTPS sites</option>
-          </select></label
-        >
-        <button class="primary" id="follow">Open video and join</button>
+        <small>Watch opens the video site. Your browser may ask for access.</small>
       </div>
       <nav aria-label="Room">
         <button aria-pressed="true" data-view="people">People</button>
-        <button aria-pressed="false" data-view="chat">Chat</button>
-        <button aria-pressed="false" data-view="queue">Up next</button>
+        <button aria-pressed="false" data-view="chat">Chat<span id="unread" hidden></span></button>
+        <button hidden aria-pressed="false" data-view="queue">Up next</button>
       </nav>
       <section id="people" aria-label="People">
         <div class="scroll" id="members"></div>
@@ -69,20 +89,19 @@
           Settings.
         </p>
         <button id="continue" hidden>Continue without them</button>
-        <div class="row">
+        <div class="row" id="quick">
           <button class="plain" id="ready">I'm ready</button>
-          <button class="plain" id="focus">Go to video</button>
         </div>
         <details id="tools">
           <summary>Playback tools</summary>
           <div class="row">
             <button id="rewind">Replay 10s</button><button id="mark">Save moment</button>
           </div>
-          <small>Saved moments are private. Jumping moves the room.</small>
+          <small>Only you see your saved moments. Jumping moves everyone.</small>
           <div class="scroll" id="marks"></div>
           <form class="row" id="adjust">
             <label
-              >My offset (seconds)<input
+              >My timing offset (seconds)<input
                 type="number"
                 id="seconds"
                 min="-120"
@@ -92,11 +111,25 @@
             /></label>
             <button class="compact">Apply</button>
           </form>
-          <small>Positive values move only your video ahead. Set 0 to reset.</small>
-        </details>
-        <details id="picker" hidden>
-          <summary>Choose a video</summary>
-          <div id="videos"></div>
+          <small>Use a positive number to move ahead, or 0 to reset.</small>
+          <details id="picker">
+            <summary>Choose a player</summary>
+            <div id="videos"></div>
+            <button id="scan">Find embedded players</button>
+            <small id="scanHelp">Cross-site players may require access to all HTTPS sites.</small>
+          </details>
+          <details id="diagnostics">
+            <summary>Playback diagnostics</summary>
+            <dl>
+              <dt>Relay round trip</dt>
+              <dd id="latency"></dd>
+              <dt>Playback difference</dt>
+              <dd id="drift"></dd>
+              <dt>Buffered ahead</dt>
+              <dd id="buffered"></dd>
+            </dl>
+            <button id="refresh">Check again</button>
+          </details>
         </details>
       </section>
       <section id="chat" hidden aria-label="Chat">
@@ -130,8 +163,18 @@
         </form>
       </section>
       <footer class="row">
-        <button id="resync" class="primary">Resync me</button>
-        <button id="copy">Copy invite</button>
+        <button id="resync" class="primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5" /></svg
+          >Resync me
+        </button>
+        <button id="copy">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 15l6-6M7 11l-2 2a4.24 4.24 0 1 0 6 6l2-2M17 13l2-2a4.24 4.24 0 1 0-6-6l-2 2"
+            /></svg
+          >Copy invite
+        </button>
       </footer>
       <button class="plain" id="leave">Leave room</button>
     </main>
@@ -145,6 +188,7 @@
           <option value="dark">Dark</option>
         </select></label
       >
+      <label class="toggle">Show Up next<input id="showQueue" type="checkbox" /></label>
       <label class="toggle">Allow all HTTPS sites<input id="all-sites" type="checkbox" /></label>
       <p>Grant access once to skip site prompts. SyncView only controls the video tab you choose.</p>
       <div id="personal" hidden>
@@ -192,8 +236,9 @@
         <button id="end">End room for everyone</button>
       </div>
     </main>
-    <dialog id="confirm" aria-labelledby="question">
+    <dialog id="confirm" aria-labelledby="question" aria-describedby="consequence">
       <h2 id="question"></h2>
+      <p id="consequence"></p>
       <form method="dialog" class="row">
         <button value="cancel" autofocus>Cancel</button>
         <button class="primary" value="ok" id="approve">Confirm</button>

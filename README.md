@@ -1,8 +1,69 @@
-# SyncView
+![SyncView](docs/banner.svg)
 
-Watch a video together in a private room. Each person plays the video on their own device. SyncView shares playback controls, a queue, and a small text chat. It never uploads the video.
+<p align="center"><strong>Watch together in a private room for up to 12 people.</strong><br>
+Play, pause or skip ahead and your friends’ players follow along.</p>
 
-This desktop preview uses the [SyncView relay](https://syncview.syncview.workers.dev/privacy). Both viewers need builds configured for the same relay. The local development build connects only to this computer. See [build and release instructions](RELEASE.md) for a shared build.
+<p align="center"><a href="#install">Install</a> · <a href="#watch-together">Watch together</a> · <a href="https://join.syncview.workers.dev/privacy">Privacy</a> · <a href="#build-a-shared-preview">Build your own</a></p>
+
+![A five-person room, chat and optional queue in SyncView](docs/showcase.png)
+
+## Install
+
+SyncView is a desktop preview. Everyone needs the same preview and access to the video. Extract the ZIP for your browser, then pin SyncView to the toolbar.
+
+| Browser | Build | Where to install |
+| --- | --- | --- |
+| Firefox 142+ | Firefox | Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select `manifest.json`. Repeat after restarting Firefox. |
+| Opera | Chromium | Open `opera://extensions`, enable **Developer mode** and click **Load unpacked**. Select the extracted folder. |
+| Brave | Chromium | Use **Load unpacked** at `brave://extensions` in developer mode. |
+| Chrome 116+ | Chromium | Use **Load unpacked** at `chrome://extensions` in developer mode. |
+| Edge | Chromium | Use **Load unpacked** at `edge://extensions` in developer mode. |
+
+No ZIP yet? [Build both packages](#build-a-shared-preview).
+
+## Watch together
+
+1. Open a video, click **SyncView** and enter your name.
+2. Choose **Start watching together**. SyncView shares the current page with the room. You can set a password first.
+3. Send the copied invite to your friends. Use **Copy invite** if you need it again. Send the password separately.
+4. Friends open the invite, click **SyncView**, enter their name and confirm **Join room**. They can also paste it under **I have an invite**.
+5. Check the site and click **Watch**. Allow access if prompted. If the browser pauses the video, click play once.
+
+To change videos, open another video tab and choose **Share this tab instead**. Your friends can click **Watch** when they’re ready. Each person streams directly from the video site.
+
+### During a room
+
+- **Resync me** catches you up. The default shortcut is **Alt+Shift+Y**.
+- **Playback tools** lets you choose an embedded player, check buffering and timing, replay ten seconds or save a moment. Jumping to a moment moves everyone.
+- **Chat** shows an unread count. Hover over a message or focus it to see when it arrived.
+- **Settings → Show Up next** turns on suggestions and the shared queue for you. Hiding the tab keeps the queue intact.
+- **Rejoin** returns a guest to the last room they left for up to ten minutes. Choose **Forget** on a shared computer.
+
+Hosts can lock the room, restrict playback controls or pause for buffering. Use **···** beside a friend to transfer hosting. To replace an invite, change the password in Settings and send the new link only to people you want back.
+
+### Video support
+
+Start with a YouTube watch page or a standard HTML video. Site permissions, ads, protected players and different live windows can interrupt sync. You still need your own access to paid content. Playback has been checked in Chromium. Other browsers and subscription services still need testing.
+
+## Permissions and privacy
+
+SyncView uses `activeTab` to read the selected page when you click the toolbar icon, `scripting` to connect the player, and `storage` for session recovery. Grant access to one site when joining or opt into all HTTPS sites in Settings. Chromium uses the favicon permission to display site icons from the browser. Only the selected video tab needs the player script. Embedded players may require access to another site.
+
+The invite contains the room secret. The background script derives separate authentication and encryption keys with Web Crypto. Passwords use PBKDF2 with SHA-256 and 600,000 iterations. Room content uses AES-GCM. The relay sees connection metadata, room membership, settings, and message types. It retains encrypted room snapshots and hashed credentials. It does not keep a chat log. Members can save anything they receive.
+
+Keep the link private. Anyone with the full link and password can join an unlocked room. Links can remain in browser history and on the clipboard. Use the popup to paste an invite directly if you prefer to avoid the landing page.
+
+## Build a shared preview
+
+Use Node.js 24 and pnpm 11. Run these commands in PowerShell.
+
+```powershell
+pnpm install --frozen-lockfile
+$env:SYNCVIEW_RELAY = 'https://join.syncview.workers.dev'
+pnpm zip
+```
+
+Use the Chrome or Firefox ZIP in `.output`. Everyone in a room needs the same relay. To host your own, review `worker/wrangler.jsonc`, run `pnpm exec wrangler deploy --config worker/wrangler.jsonc` from an authenticated account and rebuild with your own HTTPS address.
 
 ## Try it locally
 
@@ -18,27 +79,6 @@ Leave the relay running. Open two browser profiles and install the same build in
 
 - In Chromium, open the extensions page, turn on **Developer mode**, choose **Load unpacked**, and select `.output/chrome-mv3-localdev`.
 - In Firefox 142 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select the manifest in `.output/firefox-mv3-localdev`. Restarting Firefox removes the temporary add-on.
-
-## Watch together
-
-1. Open a public HTTPS video. Click SyncView, choose a nickname, and select **Start watching together**. You can set a room password first.
-2. Share the invite privately. Send any password separately. The address and title of your page go to the room, so avoid pages with access tokens or personal information.
-3. In the second profile, open the invite and click SyncView, or paste the invite into **I have an invite**. Check the destination before opening the video. If you already have the same video open, paste the invite there and choose **Use this tab once** to skip a permanent site grant.
-4. Select **Resync me** or press **Alt+Shift+Y** if playback drifts. Change the shortcut in your browser if another extension uses it.
-
-Use **I’m ready** to check who has settled in. **Go to video** brings your player back into focus. Under **Playback tools**, replay ten seconds, save up to ten moments for this video, or adjust your personal timing by up to two minutes. Jumping to a saved moment moves the whole room. The saved list stays private.
-
-Guests can suggest one video at a time under **Up next**. The host can review each address, add it to the queue, and move an entry to the front. Use Settings to rename yourself or mute reactions.
-
-The host can lock the room, restrict controls, wait for buffering, pick the next video, or transfer ownership. To exclude someone or change the password, create a replacement room in Settings. Everyone disconnects and the host shares a fresh invite with the remaining viewers.
-
-## Permissions and privacy
-
-SyncView uses `activeTab` to read the selected page when you click the toolbar icon, `scripting` to connect the player, and `storage` for session recovery. Grant access to one site when joining or opt into all HTTPS sites in Settings. Only the selected video tab needs the player script. Embedded players may require access to another site.
-
-The invite contains the room secret. The background script derives separate authentication and encryption keys with Web Crypto. Passwords use PBKDF2 with SHA-256 and 600,000 iterations. Room content uses AES-GCM. The relay sees connection metadata, room membership, settings, and message types. It retains encrypted room snapshots and hashed credentials. It does not keep a chat log. Members can save anything they receive.
-
-Keep the link private. Anyone with the full link and password can join an unlocked room. Links can remain in browser history and on the clipboard. Use the popup to paste an invite directly if you prefer to avoid the landing page.
 
 ## Development
 
@@ -56,7 +96,7 @@ The browser test runs two disposable Chromium profiles. It generates its own vid
 
 After building the shared preview, run `node tests/sites.mjs youtube` or `node tests/sites.mjs html` for optional tests against public video pages. These tests contact the video site and the configured relay. They use disposable profiles with access to the test site.
 
-See [browser and site coverage](SUPPORT_MATRIX.md) before relying on a player. Report bugs with browser version, site, and steps to reproduce. Leave invites, credentials, and private URLs out of reports.
+Report bugs with browser version, site, and steps to reproduce. Leave invites, credentials, and private URLs out of reports.
 
 [MIT license](LICENSE)
 

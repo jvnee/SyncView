@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="362" viewBox="0 0 1440 362" role="img" aria-label="SyncView">
+  <defs>
+    <clipPath id="edge"><rect width="1440" height="362" rx="42"/></clipPath>
+    <radialGradient id="light"><stop stop-color="#282829"/><stop offset="1" stop-color="#090909"/></radialGradient>
+    <g id="waves" fill="none" stroke="#fff" stroke-width="1.4" stroke-opacity=".24">
+      <ellipse cx="-55" cy="181" rx="148" ry="50" transform="rotate(-22 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="162" ry="62" transform="rotate(-21 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="176" ry="74" transform="rotate(-20 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="190" ry="86" transform="rotate(-19 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="204" ry="98" transform="rotate(-18 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="218" ry="110" transform="rotate(-17 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="232" ry="122" transform="rotate(-16 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="246" ry="134" transform="rotate(-15 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="260" ry="146" transform="rotate(-14 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="274" ry="158" transform="rotate(-13 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="288" ry="170" transform="rotate(-12 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="302" ry="182" transform="rotate(-11 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="316" ry="194" transform="rotate(-10 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="330" ry="206" transform="rotate(-9 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="344" ry="218" transform="rotate(-8 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="358" ry="230" transform="rotate(-7 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="372" ry="242" transform="rotate(-6 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="386" ry="254" transform="rotate(-5 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="400" ry="266" transform="rotate(-4 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="414" ry="278" transform="rotate(-3 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="428" ry="290" transform="rotate(-2 0 181)"/>
+      <ellipse cx="-55" cy="181" rx="442" ry="302" transform="rotate(-1 0 181)"/>
+    </g>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1440" height="362" fill="url(#light)"/>
+    <use href="#waves"/><use href="#waves" transform="rotate(180 720 181)"/>
+    <path fill="white" fill-rule="evenodd" d="M665 110Q720 38 775 110Q720 182 665 110M709 90V130L741 110Z"/>
+    <text x="720" y="247" font-family="Arial, sans-serif" text-anchor="middle" font-size="96" font-weight="700" letter-spacing="-6" fill="white">SyncView</text>
+  </g>
+</svg>

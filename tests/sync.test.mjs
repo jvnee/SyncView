@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { correction, expectedTime, isEcho } from '../lib/sync.ts'
+import { correction, expectedTime, isEcho } from '../extension/lib/sync.ts'
 
 const play = { time: 12, rate: 1.5, paused: false, at: 1000 }
 
