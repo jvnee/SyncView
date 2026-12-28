@@ -1,7 +1,13 @@
 node_modules/
 .output/
 .wxt/
-.wrangler/
+/.*/
+!/.github/
+worker/
+*.pem
+*.key
+*.local
+.npmrc
 .env*
 *.log
 test-results/

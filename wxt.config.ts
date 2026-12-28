@@ -3,11 +3,21 @@ import { defineConfig } from 'wxt'
 export default defineConfig({
   srcDir: 'extension',
   publicDir: 'extension/public',
-  zip: { excludeSources: ['dist/**', 'test-results/**', '*.log'] },
-  manifest: ({ browser, mode }) => {
-    const relay = mode === 'localdev' ? 'http://127.0.0.1:8787' : process.env.SYNCVIEW_RELAY
-    if (!relay || (mode !== 'localdev' && !/^https:\/\/[a-z0-9.-]+$/.test(relay)))
-      throw Error('Set SYNCVIEW_RELAY to the deployed HTTPS origin or run pnpm local.')
+  zip: {
+    excludeSources: [
+      '.local-relay/**',
+      'worker/**',
+      '.env*',
+      '*.key',
+      '*.pem',
+      'dist/**',
+      'test-results/**',
+      '*.log',
+    ],
+  },
+  manifest: ({ browser }) => {
+    const relay = process.env.SYNCVIEW_RELAY || 'https://join.syncview.workers.dev'
+    if (!/^https:\/\/[a-z0-9.-]+$/.test(relay)) throw Error('Set SYNCVIEW_RELAY to an HTTPS origin.')
     return {
       name: 'SyncView: Watch Together & Watch Party',
       description:

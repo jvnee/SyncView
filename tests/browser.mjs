@@ -1,4 +1,4 @@
-// Run after pnpm local, with pnpm relay listening on 127.0.0.1:8787.
+// Uses the configured relay and two disposable Chromium profiles.
 import assert from 'node:assert/strict'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,9 +10,12 @@ import { createServer } from 'node:https'
 import { createHash, X509Certificate } from 'node:crypto'
 
 const url = 'https://video.example.com/'
-const build = process.env.TEST_WORKER ? '.output/chrome-mv3' : '.output/chrome-mv3-localdev'
+const build = '.output/chrome-mv3'
 const manifest = JSON.parse(await readFile(join(build, 'manifest.json'), 'utf8'))
-assert.equal(new URL(manifest.homepage_url).origin, process.env.TEST_WORKER || 'http://127.0.0.1:8787')
+assert.equal(
+  new URL(manifest.homepage_url).origin,
+  process.env.SYNCVIEW_RELAY || 'https://join.syncview.workers.dev',
+)
 const extension = await mkdtemp(join(tmpdir(), 'syncview-test-'))
 const profiles = []
 let clip

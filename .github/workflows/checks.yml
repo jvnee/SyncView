@@ -8,8 +8,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,10 +19,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level high
       - run: pnpm check
-      - run: pnpm exec wxt build --mode localdev -b firefox --mv3
-      - name: Run tests against a local relay
-        run: |
-          pnpm relay &
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8787/privacy > /dev/null
-          pnpm test
+      - run: pnpm test
 

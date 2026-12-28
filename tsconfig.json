@@ -1,5 +1,11 @@
 {
-  "extends":"./.wxt/tsconfig.json",
-  "compilerOptions":{"strict":true,"noEmit":true,"allowImportingTsExtensions":true,"skipLibCheck":true,"types":["node"]},
-  "exclude":["worker","node_modules",".output"]
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "exclude": ["node_modules", ".output", ".local-relay", "dist"]
 }
