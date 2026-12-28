@@ -51,3 +51,9 @@ test('episode changes stay on the same video route and ignore private query link
   assert.ok(episode(watch, item('https://www.youtube.com/watch?v=bbbbbbbbbbb')))
   assert.equal(episode(watch, item(watch.url + '&list=42')), undefined)
 })
+
+test('small deliberate seeks while paused still reach friends', () => {
+  const paused = { ...play, paused: true }
+  assert.equal(isEcho('seeked', { ...paused, time: 12.15 }, paused), false)
+  assert.equal(isEcho('seeked', { ...paused, time: 12.01 }, paused), true)
+})

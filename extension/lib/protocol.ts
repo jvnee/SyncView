@@ -9,9 +9,27 @@ const decode = (s: string) =>
   Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
 export const random = (size = 32) => encode(crypto.getRandomValues(new Uint8Array(size)))
 
+export async function namedInvite(origin: string, input: string, password: string) {
+  const name = input.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')
+  if (!/^[\p{L}\p{N} _-]{1,48}$/u.test(name))
+    throw Error('Use a room name up to 48 characters or paste the full invite link.')
+  if (!password.trim()) throw Error('Enter the room password.')
+  if (password.trim().length < 8) throw Error('Named rooms need a password of at least 8 characters.')
+  const hash = async (label: string) =>
+    new Uint8Array(await subtle.digest('SHA-256', utf8.encode('syncview/named/' + label + '/' + name)))
+  const [id, seed] = await Promise.all([hash('room'), hash('seed')])
+  return origin + '/j/' + encode(id.slice(0, 16)) + '#' + encode(seed)
+}
+
 export function parseInvite(input: string, origin: string) {
-  const url = new URL(input.trim())
+  let url: URL
+  try {
+    url = new URL(input.trim())
+  } catch {
+    throw Error('Check the full invite link.')
+  }
   if (
+    !url ||
     url.origin !== origin ||
     url.username ||
     url.password ||

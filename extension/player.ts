@@ -188,8 +188,8 @@ export function attach() {
         applied.rate = v.playbackRate
       }
     }
-    if (p.paused) v.pause()
-    else if (v.paused) {
+    if (p.paused && !v.paused) v.pause()
+    else if (!p.paused && v.paused && !v.ended) {
       void v.play().catch((error) => {
         if (disposed || video !== v || p !== playback || error.name !== 'NotAllowedError') return
         blocked = true
@@ -303,7 +303,23 @@ export function attach() {
   }
 
   const found = new Set<HTMLVideoElement>()
+  // YouTube uses light DOM for its main player. Avoid traversing every comment and recommendation.
+  const simple = /(^|\.)youtube\.com$/.test(location.hostname) && window === window.top
+  let refreshTimer: number | undefined
   const observer = new MutationObserver((records) => {
+    if (simple) {
+      if (refreshTimer === undefined)
+        refreshTimer = window.setTimeout(() => {
+          refreshTimer = undefined
+          if (disposed) return
+          const current = document.getElementsByTagName('video')
+          if (current.length === found.size && Array.from(found).every((v) => v.isConnected)) return
+          found.clear()
+          for (const v of current) found.add(v)
+          refresh()
+        }, 100)
+      return
+    }
     const before = found.size
     const visited = new Set<Element>()
     for (const record of records) {
@@ -315,11 +331,18 @@ export function attach() {
         }
       }
     }
-    if (before !== found.size || videos.some((v) => !v.isConnected)) refresh()
+    if (before !== found.size) return refresh()
+    if (records.some((record) => record.removedNodes.length)) {
+      for (const v of found) if (!v.isConnected) return refresh()
+    }
   })
 
   function scan(root: Document | Element | ShadowRoot) {
     if (!(root instanceof Element)) observer.observe(root, { subtree: true, childList: true })
+    if (simple) {
+      for (const v of document.getElementsByTagName('video')) found.add(v)
+      return
+    }
     if (root instanceof HTMLVideoElement) found.add(root)
     if (root instanceof Element && root.shadowRoot) scan(root.shadowRoot)
     if (root instanceof Element && !root.firstElementChild) return
@@ -345,6 +368,7 @@ export function attach() {
             undefined,
           )
     if (next !== video) select(next)
+    if (!videos.length && window !== window.top && !status) return
     report()
   }
 
@@ -435,6 +459,8 @@ export function attach() {
     chat.configure(false, 'en')
     document.removeEventListener('fullscreenchange', chat.mount)
     window.clearInterval(timer)
+    window.clearTimeout(refreshTimer)
+    found.clear()
     observer.disconnect()
     select()
     panel?.remove()

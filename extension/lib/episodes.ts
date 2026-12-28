@@ -22,3 +22,20 @@ export function episode(previous: Media, next: Media): Media | undefined {
   }
   return next
 }
+
+export function publicVideo(input: string) {
+  let url: URL
+  try {
+    url = new URL(input)
+  } catch {
+    return false
+  }
+  if (!url || url.protocol !== 'https:') return false
+  if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) {
+    return (
+      (url.pathname === '/watch' && /^[\w-]{11}$/.test(url.searchParams.get('v') ?? '')) ||
+      /^\/shorts\/[\w-]{11}$/.test(url.pathname)
+    )
+  }
+  return false
+}

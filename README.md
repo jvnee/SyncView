@@ -7,6 +7,10 @@
 
 ## Watch together
 
+For a named room, enter your nickname, a room name and a password of at least eight characters. Choose **Connect**. The first person hosts. Friends enter the same room name and password. Use a fresh password each time you reuse a name.
+
+For a private invite link, leave the room name blank.
+
 1. Open a video, click SyncView and enter your name.
 2. Choose **Start watching together**. Add a password first if you want one.
 3. Send the invite privately. Share the password separately.
@@ -19,11 +23,11 @@ Everyone needs the extension and access to the video. Each browser streams direc
 - **Resync me** catches you up. The default shortcut is `Alt+Shift+Y`.
 - **Step away** tells friends you’re taking a break. Choose **I’m back** to catch up.
 - **Playback tools** lets you choose an embedded player, check for delays or save a moment. Your bookmarks are private. Jumping to one moves everyone.
-- **Share this tab instead** switches the room to a different video. Guests choose when to open it.
+- **Share this tab instead** switches the room to a different video. Guests can turn off autoplay in **Settings → Playback**.
 
 Under **Settings**, turn on **Up next** in Appearance to share a queue. In Chat, you can let incoming messages appear over a fullscreen video. Use this only on sites you trust. The page may see what you type.
 
-Under **Host controls**, you can approve new guests, lock the room or limit playback controls to yourself. Guest approval is off by default. **Revoke invite** keeps current viewers connected and stops anyone new from joining. Use the menu beside a name to transfer hosting.
+Under **Host controls**, you can approve new guests, lock the room or limit playback controls to yourself. Guest approval and automatic host handoff are off by default. **Revoke invite** keeps current viewers connected and stops anyone new from joining. Use the menu beside a name to transfer hosting.
 
 ## Installation
 
@@ -45,7 +49,7 @@ The packages and unpacked extensions are in `.output`. The default build uses th
 
 ## Privacy
 
-SyncView connects to the video tab you choose. You can grant access one site at a time or allow all HTTPS sites in Settings. Chromium uses the favicon permission to show the site icon.
+SyncView connects to the video tab you choose. It requests access to HTTPS sites so it can find embedded players. As host, opening SyncView on a YouTube video shares it with the room by default. New episodes in the shared tab can also be shared automatically. Turn off **Auto-share videos** in Playback to choose each one yourself. Your display name stays saved in this browser. Chromium uses the favicon permission to show the site icon.
 
 Your browser encrypts the shared video link, title, playback events, names, chat, reactions, status and queue. The relay handles connection metadata and stores encrypted room snapshots. It keeps no chat history. Anyone admitted to the room can read shared content.
 

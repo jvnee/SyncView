@@ -95,9 +95,10 @@ try {
   await guest.send('join', { name: 'Second', password: '', invite })
   await guest.wait('media', (s) => s.connected && s.media?.url === url)
   assert.deepEqual((await guest.send('mark')).marks, [2])
-  const opened = guest.context.waitForEvent('page')
-  await guest.send('follow', { url })
-  const second = await opened
+  if (process.argv[2] !== 'youtube') await guest.send('follow', { url })
+  await guest.wait('automatic playback', (s) => s.following && s.videos.length)
+  const second = guest.context.pages().find((p) => p.url() === url)
+  assert.ok(second)
   await ready(second)
   const w = await active(guest, second)
   await delay(1500)

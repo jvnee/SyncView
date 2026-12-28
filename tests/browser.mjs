@@ -187,17 +187,29 @@ async function run() {
   const password = 'browser-test'
   await host.send('start', { name: 'Alex', password })
   const { invite } = await host.waitFor('host player', (s) => s.connected && s.invite && s.videos.length)
+  const defaults = await host.send('state')
+  assert.ok(defaults.auto && defaults.autoShare && !defaults.handoff)
   const popup = guest.popup
   await popup.locator('#mode').click()
   await popup.locator('#name').fill('Lee')
   await popup.locator('#link').fill(invite)
-  await popup.locator('#protection summary').click()
-  await popup.locator('#password').fill(password)
   await popup.locator('#connect').click()
   await popup.locator('#confirm [value=cancel]').click()
   assert.equal((await guest.send('state')).invite, '')
   await popup.locator('#connect').click()
   await popup.locator('#approve').click()
+  await popup.waitForFunction(
+    () =>
+      !document.querySelector('#home').hidden &&
+      document.querySelector('#error').textContent.includes('password'),
+  )
+  assert.equal(await popup.locator('#link').inputValue(), invite)
+  assert.ok(await popup.locator('#connect').isEnabled())
+  assert.ok(await popup.locator('#password').isVisible())
+  await popup.locator('#password').fill(password)
+  await popup.locator('#connect').click()
+  await popup.locator('#approve').click()
+  await popup.locator('#room').waitFor()
   await guest.waitFor('invitation', (s) => s.connected && s.media?.url === url)
   assert.ok(
     guest.context.pages().every((page) => page.url() !== url),

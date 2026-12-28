@@ -35,6 +35,8 @@ export interface State {
   wait: boolean
   overlay: boolean
   auto: boolean
+  autoShare: boolean
+  roomName?: string
   chat: { id: number; name: string; text: string; at: number; own: boolean }[]
   queue: Media[]
   videos: string[]

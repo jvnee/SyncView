@@ -33,17 +33,21 @@
       <p id="intro"></p>
       <form id="welcome" autocomplete="off">
         <label>Your name<input id="name" maxlength="24" required placeholder="Nickname" /></label>
+        <label id="named"
+          >Room name (optional)<input
+            id="roomName"
+            maxlength="48"
+            placeholder="Friday movies"
+            spellcheck="false"
+        /></label>
         <label id="invitation" hidden
           >Invite link or code<input id="link" spellcheck="false" autocapitalize="none"
         /></label>
         <details id="protection">
           <summary>Room password</summary>
           <label
-            >Password (optional)<input
-              id="password"
-              type="password"
-              autocomplete="new-password"
-              maxlength="128"
+            ><span id="password-label">Password (optional)</span
+            ><input id="password" type="password" autocomplete="new-password" maxlength="128"
           /></label>
         </details>
         <button class="primary" id="connect">Start watching together</button>
@@ -52,6 +56,7 @@
     </main>
 
     <main id="room" hidden>
+      <small id="room-name" hidden></small>
       <div class="now">
         <div class="track">
           <div class="meta">
@@ -231,12 +236,19 @@
           >
           <label class="toggle">Keep saved moments<input id="keepMarks" type="checkbox" /></label>
           <p>Save timestamps on this device for up to 30 videos. Turning this off clears them.</p>
-          <div class="room-only" hidden>
-            <label class="toggle">Show playback overlay<input id="overlay" type="checkbox" /></label>
-            <label class="toggle"
-              >Follow new YouTube videos automatically<input id="auto" type="checkbox"
+          <div>
+            <label class="toggle">Auto-share videos<input id="autoShare" type="checkbox" /></label>
+            <p>
+              Share new episodes in the shared tab and YouTube videos where you open SyncView as host.
+            </p>
+            <label class="toggle room-only"
+              >Show playback overlay<input id="overlay" type="checkbox"
             /></label>
-            <p>This applies to videos and Shorts on the same YouTube site in this room.</p>
+            <label class="toggle">Autoplay shared videos<input id="auto" type="checkbox" /></label>
+            <p>
+              Open shared YouTube videos and follow new episodes on the same site. Your browser may still
+              require a click.
+            </p>
           </div>
         </div>
       </details>
@@ -262,8 +274,10 @@
           >Site access
         </summary>
         <div>
-          <label class="toggle">Allow all HTTPS sites<input id="all-sites" type="checkbox" /></label>
-          <p>Grant access once to skip site prompts. SyncView only controls the video tab you choose.</p>
+          <label class="toggle">Scan embedded players<input id="all-sites" type="checkbox" /></label>
+          <p>
+            Check frames inside the shared tab. Manage HTTPS access in your browser’s extension settings.
+          </p>
         </div>
       </details>
       <details class="group" name="preferences" id="personal" hidden>

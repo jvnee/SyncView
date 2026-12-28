@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { senderKeys, random, derive, seal, open, media, parseInvite } from '../extension/lib/protocol.ts'
+import {
+  namedInvite,
+  senderKeys,
+  random,
+  derive,
+  seal,
+  open,
+  media,
+  parseInvite,
+} from '../extension/lib/protocol.ts'
 
 test('only matching room keys can read authenticated content', async () => {
   const room = random(16),
@@ -51,4 +60,14 @@ test('connection keys stay private and work with existing rooms', async () => {
   for (let i = 0; i < 15; i++) await keys('guest' + i)
   assert.notEqual(await keys('host'), key)
   assert.equal(await open(keys, room, first), 'hello')
+})
+
+test('room names work across casing and whitespace and require a password', async () => {
+  const origin = 'https://example.com'
+  const invite = await namedInvite(origin, '  Friday  Night ', 'movie-night')
+  assert.equal(invite, await namedInvite(origin, 'friday night', 'movie-night'))
+  assert.notEqual(invite, await namedInvite(origin, 'saturday', 'movie-night'))
+  assert.equal(parseInvite(invite, origin).room.length, 22)
+  await assert.rejects(namedInvite(origin, 'night', ''), /password/)
+  await assert.rejects(namedInvite(origin, 'https://bad.example', 'movie-night'), /room name/)
 })

@@ -22,7 +22,7 @@ export function isEcho(event: string, current: Playback, applied?: Playback) {
     case 'play':
     case 'pause': return current.paused === applied.paused
     case 'seeked':
-      return Math.abs(current.time - expectedTime(applied, current.at)) < 0.3 ||
+      return Math.abs(current.time - expectedTime(applied, current.at)) < (applied.paused ? 0.06 : 0.3) ||
         Math.abs(current.time - applied.time) < 0.06
     default: return false
   }

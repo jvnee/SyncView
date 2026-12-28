@@ -1,4 +1,77 @@
 const translations: Record<string, [string, string, string, string]> = {
+  Connect: ['اتصال', 'Conectar', 'Se connecter', 'Verbinden'],
+  'Connect by name': [
+    'الاتصال بالاسم',
+    'Conectar por nombre',
+    'Connexion par nom',
+    'Über Namen verbinden',
+  ],
+  'Room name (optional)': [
+    'اسم الغرفة (اختياري)',
+    'Nombre de la sala (opcional)',
+    'Nom du salon (facultatif)',
+    'Raumname (optional)',
+  ],
+  'Password (8 characters or more)': [
+    'كلمة المرور (٨ أحرف على الأقل)',
+    'Contraseña (mínimo 8 caracteres)',
+    'Mot de passe (8 caractères minimum)',
+    'Passwort (mindestens 8 Zeichen)',
+  ],
+  'Enter the room password.': [
+    'أدخل كلمة مرور الغرفة.',
+    'Introduce la contraseña de la sala.',
+    'Saisissez le mot de passe du salon.',
+    'Gib das Raumpasswort ein.',
+  ],
+  'Named rooms need a password of at least 8 characters.': [
+    'أدخل كلمة مرور من ٨ أحرف على الأقل.',
+    'Usa al menos 8 caracteres.',
+    'Utilisez au moins 8 caractères.',
+    'Verwende mindestens 8 Zeichen.',
+  ],
+  'Connect to this room?': [
+    'هل تريد الانضمام؟',
+    '¿Conectar a esta sala ?',
+    'Rejoindre ce salon ?',
+    'Diesem Raum beitreten?',
+  ],
+  'Auto-share videos': [
+    'مشاركة الفيديو تلقائيًا',
+    'Compartir vídeos automáticamente',
+    'Partager les vidéos automatiquement',
+    'Videos automatisch teilen',
+  ],
+  'Autoplay shared videos': [
+    'تشغيل الفيديو المشترك تلقائيًا',
+    'Reproducción automática',
+    'Lecture automatique',
+    'Automatische Wiedergabe',
+  ],
+  'Scan embedded players': [
+    'البحث عن مشغلات مضمّنة',
+    'Buscar reproductores integrados',
+    'Détecter les lecteurs intégrés',
+    'Eingebettete Player suchen',
+  ],
+  'Use the same name and password to meet here. If the room is new, you’ll host it.': [
+    'استخدموا نفس اسم الغرفة وكلمة المرور. أول من يدخل يستضيف الغرفة.',
+    'Usad el mismo nombre y contraseña. Quien entra primero será el anfitrión.',
+    'Utilisez le même nom et le même mot de passe. La première personne à entrer devient l’hôte.',
+    'Nutzt denselben Raumnamen und dasselbe Passwort. Wer zuerst kommt, wird Gastgeber.',
+  ],
+  'Incorrect password or invite. Check both and try again.': [
+    'تحقق من كلمة المرور ورابط الدعوة.',
+    'Comprueba la contraseña y la invitación.',
+    'Vérifiez le mot de passe et l’invitation.',
+    'Prüfe Passwort und Einladung.',
+  ],
+  'Enter the room password. If there is none, check the invite link.': [
+    'أدخل كلمة المرور أو تحقق من رابط الدعوة.',
+    'Introduce la contraseña o comprueba el enlace de invitación.',
+    'Saisissez le mot de passe ou vérifiez le lien d’invitation.',
+    'Gib das Passwort ein oder prüfe den Einladungslink.',
+  ],
   ahead: ['متقدم', 'por delante', 'en avance', 'voraus'],
   behind: ['متأخر', 'por detrás', 'en retard', 'zurück'],
   'Everyone will see the page title and link.': [

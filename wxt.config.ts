@@ -28,7 +28,7 @@ export default defineConfig({
         'storage',
         ...(browser === 'firefox' ? [] : ['favicon' as const]),
       ],
-      optional_host_permissions: ['https://*/*'],
+      host_permissions: ['https://*/*'],
       homepage_url: relay + '/',
       content_security_policy: {
         extension_pages:

@@ -4,6 +4,7 @@ import { messageList } from './messages'
 import { indicator } from './status'
 import { t, locale, translatePage } from './language'
 import { browser } from 'wxt/browser'
+import { publicVideo } from '../../lib/episodes'
 import { media } from '../../lib/protocol'
 import type { State } from '../../lib/types'
 
@@ -112,7 +113,6 @@ let site = ''
 let currentVideo = ''
 const inviteBase = browser.runtime.getManifest().homepage_url + 'j/'
 let dismiss: number
-const allSites = { origins: ['https://*/*'] }
 
 function notify(message: string) {
   set('notice', message)
@@ -157,9 +157,26 @@ function screens() {
       ? 'You’ll see the video site before opening it.'
       : 'Friends will see this page’s link and title. Only share public video links.',
   )
+  el('named').hidden = joining
   el('invitation').hidden = !joining
   field('link').required = joining
   set('mode', joining ? 'Start a room instead' : 'I have an invite')
+  const named = !joining && !!field('roomName').value.trim()
+  field('password').setAttribute('aria-required', String(named))
+  set('password-label', named ? 'Password (8 characters or more)' : 'Password (optional)')
+  if (named) {
+    set('page-title', 'Connect by name')
+    set('intro', 'Use the same name and password to meet here. If the room is new, you’ll host it.')
+    set('connect', 'Connect')
+    return
+  }
+  if (joining)
+    set(
+      'intro',
+      state.auto
+        ? 'Shared YouTube videos open automatically. You can change this in Playback.'
+        : 'You’ll see the video site before opening it.',
+    )
   set('connect', state.connecting ? 'Connecting…' : joining ? 'Join room' : 'Start watching together')
 }
 
@@ -215,23 +232,34 @@ const hint: Record<string, string> = {
   'In sync': 'Following the room',
 }
 function render(next: State) {
-  if (!state) field('name').value = next.name || 'Guest'
+  if (!state) field('name').value = next.name || localStorage.getItem('nickname') || ''
+  if (
+    (next.connected && next.name && next.name !== state?.name) ||
+    (next.connected && !state?.connected)
+  ) {
+    if (localStorage.getItem('nickname') !== next.name) localStorage.setItem('nickname', next.name)
+    field('name').value = next.name
+  }
+  if (!next.invite && state?.connected) field('roomName').value = ''
+  el('room-name').hidden = !next.roomName
+  el('room-name').textContent = next.roomName ?? ''
   const changedRoom = state?.invite !== next.invite
   if (changedRoom) {
     messages.clear()
     for (const item of document.querySelectorAll<HTMLDetailsElement>('#people details'))
       item.open = false
     const failedJoin = !!state?.invite && !next.invite && !state.connected && !!next.error
-    if (state) joining = failedJoin
+    if (state) joining = failedJoin && !state.roomName
     if ((el('confirm') as HTMLDialogElement).open) (el('confirm') as HTMLDialogElement).close('cancel')
     options = false
     el('fallback').hidden = true
     for (const id of ['manual', 'message', 'url', 'new-password', 'password']) field(id).value = ''
-    if (failedJoin) field('link').value = state.invite
+    if (failedJoin && state.roomName) field('roomName').value = state.roomName
+    else if (failedJoin) field('link').value = state.invite
     else if (next.invite) field('link').value = ''
     tabs[0]?.click()
   }
-  if (next.error !== state?.error && /password/i.test(next.error) && joining) {
+  if (next.error !== state?.error && /password/i.test(next.error)) {
     ;(el('protection') as HTMLDetailsElement).open = true
     field('password').value = ''
   }
@@ -247,6 +275,7 @@ function render(next: State) {
     })
   }
   state = next
+  button('connect').disabled = pending || state.connecting
   if (changedRoom) personal()
   screens()
   const host = !!state.id && state.id === state.host
@@ -277,7 +306,7 @@ function render(next: State) {
       : [],
   )
   el('host').hidden = !active || !host
-  for (const key of ['overlay', 'auto', 'locked', 'wait', 'hostOnly'] as const)
+  for (const key of ['overlay', 'auto', 'autoShare', 'locked', 'wait', 'hostOnly'] as const)
     field(key).checked = state[key]
   if (!active && keys.size) {
     for (const id of ['messages', 'members', 'items', 'videos', 'title', 'site'])
@@ -316,7 +345,8 @@ function render(next: State) {
     (host && state.candidate?.url === currentVideo)
   )
   set('share', state.candidate?.url === currentVideo ? 'Share next episode' : 'Share this tab instead')
-  el('destination').hidden = state.following || !state.media
+  el('destination').hidden =
+    state.following || !state.media || (state.auto && publicVideo(state.media.url) && !state.error)
   el('useTab').hidden = !currentVideo || currentVideo !== state.media?.url
   el('resync').hidden = !state.following
   button('resync').disabled = !state.connected
@@ -486,11 +516,37 @@ el('mode').onclick = () => {
   screens()
   field(joining ? 'link' : 'name').focus()
 }
+field('roomName').oninput = () => {
+  if (field('roomName').value.trim()) (el('protection') as HTMLDetailsElement).open = true
+  screens()
+}
 el('welcome').onsubmit = async (event) => {
   event.preventDefault()
   const create = !joining
   const name = field('name').value.trim() || 'Guest'
   const password = field('password').value
+  const roomName = create ? field('roomName').value.trim() : ''
+  if (roomName) {
+    if (password.trim().length < 8) {
+      ;(el('protection') as HTMLDetailsElement).open = true
+      set(
+        'error',
+        password.trim()
+          ? 'Named rooms need a password of at least 8 characters.'
+          : 'Enter the room password.',
+      )
+      field('password').focus()
+      return
+    }
+    return confirmAction(
+      'Connect to this room?',
+      'Connect',
+      () => send('join', { name, password, roomName }),
+      roomName +
+        ' · ' +
+        (state.auto ? 'Shared YouTube videos open automatically.' : 'Choose Watch to open the video.'),
+    )
+  }
   const raw = field('link').value.trim()
   const invite = /^[\w-]{22}#[\w-]{43}$/.test(raw) ? inviteBase + raw : raw
   if (!create)
@@ -498,7 +554,9 @@ el('welcome').onsubmit = async (event) => {
       'Join this room?',
       'Join room',
       () => send('join', { name, password, invite }),
-      'Everyone in the room will see your name. You choose whether to open the video.',
+      state.auto
+        ? 'Everyone will see your name. Shared YouTube videos open automatically.'
+        : 'Everyone in the room will see your name. You choose whether to open the video.',
     )
   if ((await send('start', { name, password })) && state.invite) await copy()
 }
@@ -535,7 +593,10 @@ el('follow').onclick = async () => {
   if (!url || !url.startsWith('https://')) return
   const permission = { origins: ['https://' + hostname(url) + '/*'] }
   try {
-    if (!(await browser.permissions.request(permission)))
+    if (
+      !(await browser.permissions.contains(permission)) &&
+      !(await browser.permissions.request(permission))
+    )
       return notify('Allow video access to follow the room.')
     if (url === state.media?.url) await send('follow', { url })
     else notify('The video changed. Check the new site before joining.')
@@ -584,9 +645,13 @@ for (const id of ['locked', 'hostOnly', 'wait']) {
       wait: field('wait').checked,
     })
 }
-for (const id of ['auto', 'overlay']) {
+for (const id of ['auto', 'autoShare', 'overlay']) {
   field(id).onchange = () =>
-    send('prefs', { auto: field('auto').checked, overlay: field('overlay').checked })
+    send('prefs', {
+      autoShare: field('autoShare').checked,
+      auto: field('auto').checked,
+      overlay: field('overlay').checked,
+    })
 }
 
 for (const action of ['ready', 'focus', 'mark', 'rewind']) el(action).onclick = () => send(action)
@@ -629,17 +694,11 @@ field('theme').onchange = () => {
   theme()
 }
 async function checkAccess() {
-  field('all-sites').checked = await browser.permissions.contains(allSites)
+  field('all-sites').checked = (await browser.storage.local.get('frames')).frames !== false
 }
 field('all-sites').onchange = async () => {
-  try {
-    if (field('all-sites').checked) await browser.permissions.request(allSites)
-    else await browser.permissions.remove(allSites)
-  } catch {
-    notify('Check site permissions in your browser.')
-  } finally {
-    await checkAccess()
-  }
+  await browser.storage.local.set({ frames: field('all-sites').checked })
+  if (state.following) await send('scan')
 }
 el('settings').onclick = () => {
   if (!state) return
@@ -653,6 +712,8 @@ el('settings').onclick = () => {
 }
 
 async function init() {
+  subscribe()
+  const shortcuts = browser.commands.getAll().catch(() => [])
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true }).catch(() => [])
   const url = tab?.url || ''
   try {
@@ -668,18 +729,18 @@ async function init() {
     localIcon = tab.favIconUrl
   site = hostname(url)
   page = site ? tab?.title || site : ''
-  const shortcuts = await browser.commands.getAll().catch(() => [])
-  const shortcut = shortcuts.find((c) => c.name === 'resync')?.shortcut
-  if (shortcut) {
-    button('resync').title = shortcut
-    set('shortcut', t('Resync me') + ' · ' + shortcut)
-  }
   if (url.startsWith(inviteBase) && /^[\w-]{22}#[\w-]{43}$/.test(url.slice(inviteBase.length))) {
     joining = true
     field('link').value = url
   }
-  await send('state')
-  subscribe()
+  tabReady = true
+  if (initialState) receive(initialState)
+  else if (state) receive(state)
+  const shortcut = (await shortcuts).find((c) => c.name === 'resync')?.shortcut
+  if (shortcut) {
+    button('resync').title = shortcut
+    set('shortcut', t('Resync me') + ' · ' + shortcut)
+  }
 }
 function updateUnread() {
   const badge = el('unread')
@@ -687,8 +748,31 @@ function updateUnread() {
   if (state.unread) set('unread', state.unread > 99 ? '99+' : String(state.unread))
   markRead()
 }
+let tabReady = false
+let initialState: State | undefined
+let checkedTab = false
 function receive(update: RoomUpdate) {
-  if (!('memberId' in update)) return render(update)
+  if (!('memberId' in update)) {
+    if (!tabReady && !update.invite) {
+      initialState = update
+      return
+    }
+    initialState = undefined
+    if (update !== state) render(update)
+    else screens()
+    if (tabReady && !checkedTab && !update.connecting) {
+      checkedTab = true
+      if (
+        update.connected &&
+        update.autoShare &&
+        update.host === update.id &&
+        publicVideo(currentVideo) &&
+        currentVideo !== update.media?.url
+      )
+        void send('share', { url: currentVideo })
+    }
+    return
+  }
   if (!state || state.id !== update.memberId) return
   const message = update.message
   if (message) {

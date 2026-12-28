@@ -38,6 +38,10 @@ export interface Events {
   error: (message: string, fatal: boolean) => void
 }
 
+export function roomSocket(origin: string, room: string) {
+  return new WebSocket(origin.replace(/^http/, 'ws') + '/ws/' + room)
+}
+
 export class Connection {
   private socket?: WebSocket
   private timer?: ReturnType<typeof setTimeout>
@@ -60,18 +64,28 @@ export class Connection {
     this.keys = senderKeys(credentials.key)
   }
 
-  connect(create = false) {
+  connect(create: boolean | 'connect' = false, opening?: WebSocket) {
     this.close()
     this.rtt = Infinity
     const { auth, room, token } = this.credentials
-    const ws = (this.socket = new WebSocket(this.origin.replace(/^http/, 'ws') + '/ws/' + room))
+    const ws = (this.socket =
+      opening && opening.readyState <= WebSocket.OPEN ? opening : roomSocket(this.origin, room))
     let inbox = Promise.resolve()
     let last = Date.now()
     this.timer = setInterval(() => {
       if (Date.now() - last > 55000) ws.close()
       else this.send({ type: 'ping', at: Date.now() })
     }, 20000)
-    ws.onopen = () => ws.send(JSON.stringify({ type: create ? 'create' : 'join', auth, token }))
+    const admit = () =>
+      ws.send(
+        JSON.stringify({
+          type: create === 'connect' ? 'connect' : create ? 'start' : 'join',
+          auth,
+          token,
+        }),
+      )
+    if (ws.readyState === WebSocket.OPEN) admit()
+    else ws.onopen = admit
     ws.onmessage = (event) => {
       last = Date.now()
       inbox = inbox
@@ -112,16 +126,24 @@ export class Connection {
           this.seq = Math.max(this.seq, m.lastSeq || 0)
           this.attempts = 0
           this.history.clear()
+          // Decrypt independently but commit in relay order, including media before playback.
+          const decoded = await Promise.allSettled(
+            m.snapshot.slice(0, 15).map((p) => open(this.keys, room, p)),
+          )
+          if (ws !== this.socket) return
           this.events.summary(m, m.id)
           this.send({ type: 'ping', at: Date.now() })
-          for (const packet of m.snapshot) {
+          for (const [index, result] of decoded.entries()) {
+            if (result.status !== 'fulfilled') continue
+            const packet = m.snapshot[index]!
             try {
-              await this.receive(ws, packet, true)
+              this.history.set(packet.sender, Math.max(packet.seq, this.history.get(packet.sender) ?? 0))
+              this.events.data(packet.sender, packet.kind, result.value, true)
             } catch {
               /* A bad snapshot must not block admission. */
             }
           }
-          if (ws === this.socket) this.events.ready(create)
+          if (ws === this.socket) this.events.ready(!!create && m.host === m.id)
         })
         .catch(() => this.events.error('Ignored an invalid room message.', false))
     }
@@ -137,7 +159,7 @@ export class Connection {
         false,
       )
       const delay = Math.min(30000, 1000 * 2 ** this.attempts++) + Math.random() * 500
-      this.timer = setTimeout(() => this.connect(create && !this.id), delay)
+      this.timer = setTimeout(() => this.connect(this.id ? false : create), delay)
     }
   }
 

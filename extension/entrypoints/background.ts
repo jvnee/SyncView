@@ -1,10 +1,10 @@
 import { signals } from '../../shared/indicators'
 import type { RoomUpdate } from '../lib/types'
-import { episode } from '../lib/episodes'
+import { episode, publicVideo } from '../lib/episodes'
 import { browser } from 'wxt/browser'
 import { defineBackground } from 'wxt/utils/define-background'
-import { Connection, type Credentials, type Summary } from '../lib/connection'
-import { derive, media, parseInvite, random, type Kind } from '../lib/protocol'
+import { Connection, roomSocket, type Credentials, type Summary } from '../lib/connection'
+import { namedInvite, derive, media, parseInvite, random, type Kind } from '../lib/protocol'
 import type { State, Play, Media } from '../lib/types'
 import { expectedTime } from '../lib/sync'
 
@@ -30,7 +30,8 @@ function initial(): State {
     hostOnly: false,
     wait: false,
     overlay: false,
-    auto: false,
+    auto: true,
+    autoShare: true,
     media: null,
     chat: [],
     queue: [],
@@ -81,6 +82,8 @@ type Action = {
   hostOnly: boolean
   wait: boolean
   auto: boolean
+  autoShare: boolean
+  roomName?: string
   overlay: boolean
   index: number
   text: string
@@ -136,8 +139,20 @@ export default defineBackground(() => {
   let ignored = false
   let status = 'No video found'
   let starting = false
+  let pendingVideo: { id: number; item: Media } | undefined
   const frames = new Map<number, string[]>()
   const isHost = () => !!state.id && state.host === state.id
+  // A worker restart can show the last known names while the socket reconnects.
+  let savedRoster = ''
+  function rememberRoster() {
+    if (!state.connected || !credentials) return
+    const members = state.members.map(({ id, name }) => ({ id, name, status: 'Connecting' }))
+    const roster = { room: credentials.room, members }
+    const key = JSON.stringify(roster)
+    if (key === savedRoster) return
+    savedRoster = key
+    void browser.storage.session.set({ roster })
+  }
   const save = () =>
     credentials &&
     browser.storage.session.set({
@@ -148,7 +163,10 @@ export default defineBackground(() => {
       },
     })
   const fail = (e: unknown) => {
-    state.error = e instanceof Error ? e.message : 'Something went wrong.'
+    state.error =
+      e instanceof Error && e.message
+        ? e.message
+        : 'Could not complete that action. Check the room and site access.'
     push()
   }
   function player(type: string, extra: object = {}, target = frame) {
@@ -162,17 +180,19 @@ export default defineBackground(() => {
     state.videos = []
     frame = 0
   }
-  function reset(message = '') {
+  function reset(message = '', silent = false) {
     link?.close()
     detach()
     tab = credentials = link = anchor = undefined
+    pendingVideo = undefined
     held = ignored = false
     status = 'No video found'
-    state = { ...initial(), error: message }
+    state = { ...initial(), auto: state.auto, autoShare: state.autoShare, error: message }
     badge()
     offerRejoin()
-    void browser.storage.session.remove('session')
-    push()
+    savedRoster = ''
+    void browser.storage.session.remove(['session', 'roster'])
+    if (!silent) push()
   }
   function apply(force = false, joining = false) {
     if (anchor && state.following)
@@ -242,6 +262,7 @@ export default defineBackground(() => {
     me.status = state.away ? 'Away' : state.following ? status : 'Different video'
     me.ready = state.ready
     me.suggestion = state.suggestion
+    if (!state.connected) return
     link?.publish('status', {
       name: me.name,
       status: me.status,
@@ -279,7 +300,10 @@ export default defineBackground(() => {
       revoked: !!room.revoked,
     })
     checkWait()
-    push()
+    if (!id) {
+      rememberRoster()
+      push()
+    }
   }
   function chat(name: string, text: string, own = true, reaction = false) {
     const message = { id: (state.chat.at(-1)?.id ?? 0) + 1, name, text, at: Date.now(), own }
@@ -295,16 +319,21 @@ export default defineBackground(() => {
     delete state.candidate
     const auto =
       state.auto &&
-      state.episode &&
-      ['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(new URL(next.url).hostname)
+      !isHost() &&
+      !state.away &&
+      (publicVideo(next.url) || (state.following && state.episode))
+    const previous =
+      state.following && state.episode && state.media && tab !== undefined
+        ? { tab, url: state.media.url }
+        : undefined
     detach()
     state.following = false
     state.media = next
     clearPosition()
     anchor = undefined
     report()
-    void save()
-    if (auto) void follow().catch(fail)
+    if (state.connected) void save()
+    if (auto) void follow(true, previous).catch(fail)
   }
   function clearPosition() {
     delete state.diagnostics
@@ -357,7 +386,9 @@ export default defineBackground(() => {
         !Object.hasOwn(signals, v.status)
       )
         return
+      const renamed = member.name !== v.name
       member.name = v.name
+      if (renamed) rememberRoster()
       member.status = v.status
       member.ready = v.ready === true
       member.suggestion = v.suggestion ? media(v.suggestion.url, v.suggestion.title) : undefined
@@ -373,12 +404,15 @@ export default defineBackground(() => {
   async function inject(retry = true): Promise<void> {
     if (tab === undefined || !state.following || !state.connected) return
     const id = tab
-    const current = await browser.tabs.get(id)
+    const [current, prefs] = await Promise.all([
+      browser.tabs.get(id),
+      browser.storage.local.get('frames'),
+    ])
     if (!current.url?.startsWith('https://') || tab !== id || !state.following) return
     if (media(current.url, '').url !== state.media?.url) return
     try {
       await browser.scripting.executeScript({
-        target: { tabId: id, allFrames: true },
+        target: { tabId: id, allFrames: prefs.frames !== false && !publicVideo(current.url) },
         injectImmediately: true,
         files: ['/player.js'],
       })
@@ -390,7 +424,7 @@ export default defineBackground(() => {
           files: ['/player.js'],
         })
       } catch {
-        if (id !== tab) return
+        if (id !== tab || !state.following || !matches(current.url, state.media?.url ?? '')) return
         if (retry) {
           await new Promise((resolve) => setTimeout(resolve, 500))
           if (id === tab && state.following) await inject(false)
@@ -404,7 +438,7 @@ export default defineBackground(() => {
     }
     // The player's list event selects the frame before the first sample.
   }
-  function connect(create = false) {
+  function connect(create: boolean | 'connect' = false, opening?: WebSocket) {
     if (!credentials) return
     link?.close()
     state.connected = false
@@ -422,24 +456,37 @@ export default defineBackground(() => {
       },
       data(sender, kind, value, snapshot) {
         data(sender, kind, value, snapshot)
-        if (kind === 'queue' || kind === 'status' || kind === 'media') push()
+        if (!snapshot && (kind === 'queue' || kind === 'status' || kind === 'media')) push()
       },
       resync: () => apply(true),
       ready(created) {
         forget()
         Object.assign(state, { connected: true, connecting: false, error: '' })
+        if (created && pendingVideo && !state.media) {
+          tab = pendingVideo.id
+          state.media = pendingVideo.item
+          state.following = true
+        }
+        pendingVideo = undefined
         if (created && state.media) {
           link?.publish('media', state.media)
           // The relay clears its previous playback snapshot on every media change.
           if (anchor) link?.publish('play', anchor)
         }
         report()
+        rememberRoster()
         void save()
         if (state.videos.length) apply(true, true)
         else void inject().catch(fail)
       },
       error(message, fatal) {
-        if (fatal) return reset(message)
+        if (fatal || message === 'Check your invite and password.') {
+          if (message === 'Check your invite and password.')
+            message = state.passwordSet
+              ? 'Incorrect password or invite. Check both and try again.'
+              : 'Enter the room password. If there is none, check the invite link.'
+          return reset(message)
+        }
         state.error = message
         if (message.includes('Retrying') || message.includes('Reconnecting')) {
           state.connected = state.connecting = false
@@ -447,53 +494,104 @@ export default defineBackground(() => {
         push()
       },
     })
-    link.connect(create)
+    link.connect(create, opening)
   }
 
   async function start(m: Action, create: boolean, reuse = false) {
     if (starting) return
     starting = true
     try {
-      const invite = create ? origin + '/j/' + random(16) + '#' + random() : m.invite.trim()
+      const roomName = (!reuse && m.roomName?.trim()) || undefined
+      const invite = roomName
+        ? await namedInvite(origin, roomName, m.password)
+        : create
+          ? origin + '/j/' + random(16) + '#' + random()
+          : m.invite.trim()
       const { room, secret } = parseInvite(invite, origin)
       const name = m.name.trim().slice(0, 24) || 'Guest'
       const selected =
-        create && !reuse ? (await browser.tabs.query({ active: true, currentWindow: true }))[0] : null
-      const current = selected ? media(selected.url ?? '', selected.title ?? 'Video') : state.media
+        (create || roomName) && !reuse
+          ? (await browser.tabs.query({ active: true, currentWindow: true }))[0]
+          : null
+      const current = selected
+        ? roomName && (!state.autoShare || !publicVideo(selected.url ?? ''))
+          ? null
+          : media(selected.url ?? '', selected.title ?? 'Video')
+        : state.media
       if (create && !current) throw Error('Open a video first.')
       const id = selected?.id ?? tab
-      const keys = await derive(room, secret, m.password)
+      // The handshake and password derivation are independent. Send credentials only after both finish.
+      const opening = roomSocket(origin, room)
+      const keys = await derive(room, secret, m.password).catch((error) => {
+        opening.close()
+        throw error
+      })
       if (reuse) link?.send({ type: 'end' })
-      reset()
+      reset('', true)
       credentials = { room, token: random(), ...keys }
       tab = create ? id : undefined
       Object.assign(state, {
         invite,
+        roomName,
         name,
         passwordSet: !!m.password,
         following: create,
         media: create ? current : null,
       })
-      connect(create)
+      connect(roomName ? 'connect' : create, opening)
+      if (roomName && selected?.id && current) {
+        pendingVideo = { id: selected.id, item: current }
+      }
     } finally {
       starting = false
     }
   }
-  async function follow() {
+  let openingVideo: { session: Connection | undefined; url: string; task: Promise<void> } | undefined
+  function follow(automatic = false, previous?: { tab: number; url: string }) {
+    const url = state.media?.url
+    if (!url || state.following) return Promise.resolve()
+    if (openingVideo?.session === link && openingVideo?.url === url) return openingVideo.task
+    const task = openVideo(automatic, previous).finally(() => {
+      if (openingVideo?.task === task) openingVideo = undefined
+    })
+    openingVideo = { session: link, url, task }
+    return task
+  }
+  function matches(raw: string | undefined, url: string) {
+    if (!raw) return false
+    try {
+      return media(raw, '').url === url
+    } catch {
+      return false
+    }
+  }
+  async function openVideo(automatic: boolean, previous?: { tab: number; url: string }) {
     if (!state.media) return
+    const session = link
     const { url } = state.media
     if (!(await browser.permissions.contains({ origins: [new URL(url).origin + '/*'] })))
       throw Error('Allow access to the video site before following.')
-    if (url !== state.media?.url) return
+    if (url !== state.media?.url || session !== link || (automatic && state.following)) return
     detach()
-    const opened = await browser.tabs.create({ url })
+    const [active] = await browser.tabs.query({ active: true, currentWindow: true })
+    const old = previous ? await browser.tabs.get(previous.tab).catch(() => undefined) : undefined
+    if (session !== link || state.media?.url !== url || state.following) return
+    const reuse = previous && matches(old?.url, previous.url)
+    const opened =
+      matches(active?.url, url) && active
+        ? active
+        : reuse
+          ? await browser.tabs.update(previous.tab, { url })
+          : await browser.tabs.create({ url })
+    if (!opened) return
+    if (session !== link || state.media?.url !== url) return
     tab = opened.id
     state.following = true
     report('Loading')
     await save()
     if (tab !== undefined) {
       const current = await browser.tabs.get(tab)
-      if (current.url === url) await inject()
+      if (current.status === 'complete' && matches(current.url, url)) await inject()
     }
   }
   function reaction(text: string) {
@@ -541,12 +639,13 @@ export default defineBackground(() => {
         const { name, invite, passwordSet, credentials: saved } = recent
         forget()
         credentials = { ...saved, token: random() }
-        state = { ...initial(), name, invite, passwordSet }
+        state = { ...initial(), auto: state.auto, autoShare: state.autoShare, name, invite, passwordSet }
         connect()
         return
       }
       case 'scan': {
         if (!state.following) return
+        detach()
         await inject()
         return
       }
@@ -626,6 +725,7 @@ export default defineBackground(() => {
       case 'rename':
         if (m.name.trim()) state.name = m.name.trim().slice(0, 24)
         report()
+        rememberRoster()
         void save()
         return
       case 'adjust':
@@ -661,7 +761,7 @@ export default defineBackground(() => {
         if (!state.invite) await start(m, m.action === 'start')
         return
       case 'retry':
-        connect(!state.id && state.following)
+        connect(!state.id && state.roomName ? 'connect' : !state.id && state.following)
         return
       case 'leave':
         if (!state.revoked && state.connected && !isHost() && credentials && state.media) {
@@ -720,6 +820,8 @@ export default defineBackground(() => {
       }
       case 'prefs':
         state.auto = m.auto
+        state.autoShare = m.autoShare ?? state.autoShare
+        await browser.storage.local.set({ auto: state.auto, autoShare: state.autoShare })
         state.overlay = m.overlay
         overlay()
         void save()
@@ -819,8 +921,15 @@ export default defineBackground(() => {
         id,
         m.videos.slice(0, 50).map((label) => (id ? (host || 'Embedded player') + ' · ' + label : label)),
       )
+      if (!m.videos.length) frames.delete(id)
       const empty = !state.videos.length
       state.videos = [...frames.values()].flat()
+      if (!frames.has(frame) && state.videos.length && !empty) {
+        frame = frames.keys().next().value!
+        void player('report')
+        overlay()
+        apply(true, true)
+      }
       if (empty && m.videos.length) {
         frame = id
         state.index = m.index
@@ -867,7 +976,11 @@ export default defineBackground(() => {
         }
         break
       case 'status':
-        report(m.status)
+        if (
+          m.status !== status ||
+          state.members.find((member) => member.id === state.id)?.status === 'Different video'
+        )
+          report(m.status)
         break
       case 'reaction':
         reaction(m.text)
@@ -889,8 +1002,17 @@ export default defineBackground(() => {
       next = media(t.url ?? '', t.title ?? 'Video')
     } catch {}
     if (next?.url === state.media?.url) return
+    if (next && state.media && publicVideo(next.url) && publicVideo(state.media.url)) {
+      const before = new URL(state.media.url),
+        after = new URL(next.url)
+      if (
+        before.pathname === after.pathname &&
+        before.searchParams.get('v') === after.searchParams.get('v')
+      )
+        return
+    }
     const candidate = next && state.media && isHost() ? episode(state.media, next) : undefined
-    if (next && candidate && /(^|\.)youtube\.com$/.test(new URL(candidate.url).hostname)) {
+    if (next && candidate && state.autoShare) {
       state.media = next
       clearPosition()
       report()
@@ -906,21 +1028,26 @@ export default defineBackground(() => {
       void save()
     }
   }
-  const restored = browser.storage.session
-    .get(['session', 'recent'])
-    .then(({ session, recent: savedRecent }) => {
-      if (!session && savedRecent) {
-        recent = savedRecent as Recent
-        offerRejoin()
-      }
-      if (!session) return
-      const saved = session as Session
-      state = saved.state
-      credentials = saved.credentials
-      tab = saved.tab
-      state.connected = false
-      connect()
-    })
+  const restored = Promise.all([
+    browser.storage.session.get(['session', 'recent', 'roster']),
+    browser.storage.local.get(['auto', 'autoShare']),
+  ]).then(([{ session, recent: savedRecent, roster }, prefs]) => {
+    state.auto = prefs.auto !== false
+    state.autoShare = prefs.autoShare !== false
+    if (!session && savedRecent) {
+      recent = savedRecent as Recent
+      offerRejoin()
+    }
+    if (!session) return
+    const saved = session as Session
+    state = { ...state, ...saved.state }
+    credentials = saved.credentials
+    const cached = roster as { room: string; members: State['members'] } | undefined
+    if (cached?.room === credentials.room) state.members = cached.members
+    tab = saved.tab
+    state.connected = false
+    connect()
+  })
   browser.runtime.onConnect.addListener((port) => {
     if (
       port.name !== 'room-view' ||
@@ -928,7 +1055,13 @@ export default defineBackground(() => {
       port.sender.url !== popupUrl
     )
       return
-    const render = (snapshot: RoomUpdate) => port.postMessage(snapshot)
+    const render = (snapshot: RoomUpdate) => {
+      try {
+        port.postMessage(snapshot)
+      } catch {
+        viewers.delete(render)
+      }
+    }
     viewers.add(render)
     port.onDisconnect.addListener(() => viewers.delete(render))
     void restored.then(() => {
@@ -974,10 +1107,7 @@ export default defineBackground(() => {
         .catch(fail)
       return
     }
-    if (info.url && info.status !== 'complete') {
-      void inject().catch(fail)
-      return
-    }
+    if (info.url && info.status === 'loading' && publicVideo(info.url)) void inject().catch(fail)
     if (info.status !== 'complete') return
     void navigation()
       .then(() => inject())
