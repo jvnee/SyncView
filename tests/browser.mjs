@@ -310,6 +310,22 @@ async function run() {
   assert.ok(drift < 0.5)
   assert.ok(latency.play >= 0 && latency.play < 500)
   assert.ok(latency.pause >= 0 && latency.pause < 500)
+  // Both viewers seek before either command has made a round trip.
+  await host.send('restoreMarks', { url, points: [1] })
+  await guest.send('restoreMarks', { url, points: [5] })
+  await Promise.all([host.send('jump', { index: 1 }), guest.send('jump', { index: 5 })])
+  await delay(800)
+  const winner = (await playback(video)).time
+  assert.ok([1, 5].some((t) => Math.abs(t - winner) < 0.1))
+  assert.ok(Math.abs((await playback(second)).time - winner) < 0.1, 'Simultaneous seeks split the room')
+  await guest.send('resync')
+  await delay(400)
+  for (const page of [video, second]) {
+    assert.ok(Math.abs((await playback(page)).time - winner) < 0.1, 'The room must agree with the relay')
+  }
+  console.log('Concurrent seeks settled at', winner)
+  await host.send('forget', { index: 1 })
+  await guest.send('forget', { index: 5 })
   await video.evaluate(() => {
     document.querySelector('video').currentTime = 4
   })

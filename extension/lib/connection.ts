@@ -15,6 +15,7 @@ export type Summary = {
 }
 type Welcome = Summary & {
   type: 'welcome'
+  playAck?: boolean
   id: string
   snapshot: Packet[]
   lastSeq: number
@@ -23,6 +24,7 @@ type Welcome = Summary & {
 type Incoming =
   | { type: 'requests'; ids: string[] }
   | { type: 'waiting'; id: string }
+  | { type: 'playAck'; seq: number }
   | Welcome
   | (Summary & { type: 'room' })
   | Packet
@@ -48,6 +50,8 @@ export class Connection {
   private timer?: ReturnType<typeof setTimeout>
   private attempts = 0
   private seq = 0
+  private supportsPlayAck = false
+  private pendingPlay = 0
   private id = ''
   private history = new Map<string, number>()
   private pending = Promise.resolve()
@@ -98,7 +102,17 @@ export class Connection {
           if (m.type === 'requests' && Array.isArray(m.ids)) return this.events.requests(m.ids)
           if (m.type === 'waiting' && typeof m.id === 'string')
             return this.events.waiting(m.id.slice(0, 8))
-          if (m.type === 'error') return this.events.error(m.message, false)
+          if (m.type === 'playAck') {
+            if (m.seq === this.pendingPlay) this.pendingPlay = 0
+            return
+          }
+          if (m.type === 'error') {
+            if (this.pendingPlay) {
+              this.pendingPlay = 0
+              this.send({ type: 'resync' })
+            }
+            return this.events.error(m.message, false)
+          }
           if (m.type === 'pong') {
             const delay = Date.now() - m.at
             if (delay >= 0 && delay <= this.rtt + 100 && Number.isFinite(m.now)) {
@@ -108,6 +122,7 @@ export class Connection {
             return
           }
           if (m.type === 'position') {
+            if (this.pendingPlay) return
             if (m.packet?.kind === 'play') await this.receive(ws, m.packet, true)
             if (ws === this.socket) this.events.resync()
             return
@@ -125,6 +140,7 @@ export class Connection {
           if (m.type === 'room') return this.events.summary(m)
           if (!Number.isFinite(m.now) || !m.members.includes(m.id) || !Array.isArray(m.snapshot)) return
           this.offset = m.now - Date.now()
+          this.supportsPlayAck = m.playAck === true
           this.id = m.id
           this.seq = Math.max(this.seq, m.lastSeq || 0)
           this.attempts = 0
@@ -172,8 +188,12 @@ export class Connection {
     const { room } = this.credentials
     const last = this.history.get(p.sender) ?? 0
     if (!snapshot && p.seq <= last) return
+    // The relay orders commands and acknowledgments on the same socket.
+    // Earlier playback cannot supersede our latest optimistic local action.
+    if (p.kind === 'play' && this.pendingPlay) return
     const value = await open(this.keys, room, p)
     if (ws !== this.socket) return
+    if (p.kind === 'play' && this.pendingPlay) return
     this.history.set(p.sender, Math.max(last, p.seq))
     this.events.data(p.sender, p.kind, value, snapshot)
   }
@@ -182,13 +202,22 @@ export class Connection {
     const ws = this.socket
     if (ws?.readyState !== WebSocket.OPEN || !this.id) return
     const { room } = this.credentials
+    const seq = ++this.seq
+    if (kind === 'play' && this.supportsPlayAck) this.pendingPlay = seq
     this.pending = this.pending
       .then(async () => {
         if (ws !== this.socket) return
-        const packet = await seal(this.keys, room, this.id, ++this.seq, kind, value)
+        const packet = await seal(this.keys, room, this.id, seq, kind, value)
         if (ws === this.socket) this.send(packet)
       })
-      .catch(() => this.events.error('Could not send that update. Try a shorter message.', false))
+      .catch(() => {
+        if (ws !== this.socket) return
+        if (this.pendingPlay === seq) {
+          this.pendingPlay = 0
+          this.send({ type: 'resync' })
+        }
+        this.events.error('Could not send that update. Try a shorter message.', false)
+      })
   }
 
   send(message: object) {
@@ -196,6 +225,8 @@ export class Connection {
   }
 
   close() {
+    this.pendingPlay = 0
+    this.supportsPlayAck = false
     clearTimeout(this.timer)
     this.socket?.close()
     this.socket = undefined
