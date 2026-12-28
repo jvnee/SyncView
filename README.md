@@ -43,7 +43,7 @@ Hosts can lock the room, restrict playback controls or pause for buffering. Use 
 
 ### Video support
 
-Start with a YouTube watch page or a standard HTML video. Site permissions, ads, protected players and different live windows can interrupt sync. You still need your own access to paid content. Playback has been checked in Chromium. Other browsers and subscription services still need testing.
+Start with a YouTube watch page or a standard HTML video. Site permissions, ads, protected players and different live windows can interrupt sync. You still need your own access to paid content. Chrome and Firefox can join the same room. If Firefox blocks autoplay, press play in the video to catch up. If the site stops playing, reload the video tab and choose **Resync me**. Other browsers and subscription services still need testing.
 
 ## Permissions and privacy
 

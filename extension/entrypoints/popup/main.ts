@@ -308,8 +308,15 @@ function render(next: State) {
       }),
   )
   el('picker').hidden = !state.following
+  const status = state.members.find((m) => m.id === state.id)?.status
   el('missing').hidden =
-    !state.following || state.members.find((m) => m.id === state.id)?.status !== 'No video found'
+    !state.following || (status !== 'No video found' && status !== 'Video unavailable')
+  set(
+    'missing',
+    status === 'Video unavailable'
+      ? 'The video site stopped playback. Reload the video tab, then choose Resync me.'
+      : 'Start the video on the page. For an embedded player, check site access in Settings.',
+  )
   list('videos', [state.videos, state.index], () =>
     state.videos.map((video, index) => {
       const pick = control(video, () => send('pick', { index }))

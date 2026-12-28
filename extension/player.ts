@@ -108,15 +108,19 @@ export function attach() {
   }
 
   function update(force = false) {
-    const next = !video
-      ? 'No video found'
-      : ad
-        ? 'In an ad'
-        : blocked
-          ? 'Click to join playback'
-          : buffering
-            ? 'Buffering'
-            : 'In sync'
+    let next = 'In sync'
+    if (!video) next = 'No video found'
+    else if (ad) next = 'In an ad'
+    else if (
+      video.error ||
+      video.closest('.ytp-error-active') ||
+      (!video.readyState &&
+        video.closest('.html5-video-player')?.querySelector('.ytp-error')?.textContent?.trim())
+    )
+      next = 'Video unavailable'
+    else if (!video.readyState) next = 'Loading'
+    else if (blocked) next = 'Click to join playback'
+    else if (buffering) next = 'Buffering'
     if (!force && next === status) return
     status = next
     send('status', { status })
@@ -192,7 +196,18 @@ export function attach() {
 
   function control(event: Event) {
     checkAd()
-    if (!video || ad || !video.readyState) return
+    if (!video || ad) return
+    // Native play and keyboard shortcuts can unblock playback just like the overlay.
+    // Catch up before echo detection discards the matching play event.
+    if (blocked && event.type === 'play' && !video.paused) {
+      blocked = false
+      update()
+      if (playback && !playback.paused) {
+        apply(true)
+        return
+      }
+    }
+    if (!video.readyState) return
     const play = snapshot(video)
     if (isEcho(event.type, play, applied)) return
     // A page can autoplay or restore a saved position after metadata arrives.
@@ -240,7 +255,7 @@ export function attach() {
       },
       options,
     )
-    for (const event of ['playing', 'canplay', 'ended']) {
+    for (const event of ['playing', 'canplay', 'ended', 'error', 'emptied', 'loadstart']) {
       next.addEventListener(
         event,
         () => {
@@ -252,6 +267,7 @@ export function attach() {
     }
     function ready() {
       checkAd()
+      update()
       if (settlingUntil) settlingUntil = performance.now() + 2500
       if (pendingSample) sample()
       else if (playback) apply(true)
@@ -383,6 +399,7 @@ export function attach() {
       refresh()
     }
     checkAd()
+    if (video && !video.readyState) update()
     if (videos.length > 1 && !pinned && video) {
       const score = visibleScore(video)
       if (videos.some((v) => v !== video && visibleScore(v) > score)) refresh()

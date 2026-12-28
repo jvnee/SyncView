@@ -148,6 +148,21 @@ async function run() {
   manifest.host_permissions = [url + '*']
   await writeFile(join(extension, 'manifest.json'), JSON.stringify(manifest))
 
+  // Simulate a browser denying the extension's first play request on the next video.
+  const script = join(extension, 'player.js')
+  await writeFile(
+    script,
+    `
+    if (location.pathname === '/next' && !navigator.userActivation.hasBeenActive) {
+      const original = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        HTMLMediaElement.prototype.play = original
+        return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'))
+      }
+    }
+  ` + (await readFile(script, 'utf8')),
+  )
+
   server = createServer(testCertificate(), (_, response) => {
     response.setHeader('Content-Type', 'text/html')
     response.end(`<title>Test clip</title><video controls muted preload="auto" src="${clip}"></video>
@@ -335,7 +350,36 @@ async function run() {
   assert.equal(await guest.popup.locator('[data-view=queue]').isVisible(), false)
   await guest.popup.locator('#follow').click()
   await guest.waitFor('watch', (s) => s.following && s.videos.length)
-  console.log('Passed room controls, queue, chat, timing offset and saved moments')
+  const next = guest.context.pages().find((page) => page.url() === url + 'next')
+  await next.waitForFunction(() => document.querySelector('video').readyState >= 3)
+  await delay(2600)
+  // Activate the host first, leaving only the guest subject to autoplay denial.
+  await playback(other, 'play')
+  await guest.waitFor('blocked autoplay', (s) =>
+    s.members.some((m) => m.id === s.id && m.status === 'Click to join playback'),
+  )
+  await delay(1200)
+  await playback(next, 'play')
+  await guest.waitFor('native play recovery', (s) =>
+    s.members.some((m) => m.id === s.id && m.status === 'In sync'),
+  )
+  const [leader, follower] = await Promise.all([playback(other), playback(next)])
+  assert.ok(!leader.paused && !follower.paused && Math.abs(leader.time - follower.time) < 0.5)
+  await next.evaluate(() => {
+    const video = document.querySelector('video')
+    video.removeAttribute('src')
+    video.load()
+  })
+  await guest.waitFor('unloaded video', (s) =>
+    s.members.some((m) => m.id === s.id && m.status === 'Loading'),
+  )
+  await next.evaluate(() => {
+    document.querySelector('video').src = 'data:video/webm;base64,AAAA'
+  })
+  await guest.waitFor('broken video', (s) =>
+    s.members.some((m) => m.id === s.id && m.status === 'Video unavailable'),
+  )
+  console.log('Passed room controls, chat, timing, saved moments, autoplay recovery and player errors')
   await host.send('end')
 }
 
