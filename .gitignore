@@ -1,0 +1,9 @@
+node_modules/
+.output/
+.wxt/
+.wrangler/
+.env*
+*.log
+test-results/
+dist/
+
