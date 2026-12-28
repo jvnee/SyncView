@@ -1,6 +1,7 @@
 import { defineConfig } from 'wxt'
 
 export default defineConfig({
+  zip: { excludeSources: ['dist/**', 'test-results/**', '*.log'] },
   manifest: ({ browser, mode }) => {
     const relay = mode === 'localdev' ? 'http://127.0.0.1:8787' : process.env.SYNCVIEW_RELAY
     if (!relay || (mode !== 'localdev' && !/^https:\/\/[a-z0-9.-]+$/.test(relay)))
