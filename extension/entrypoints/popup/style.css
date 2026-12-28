@@ -45,13 +45,20 @@ nav {
   align-items: center;
 }
 header {
+  min-height: 44px;
   margin-bottom: 9px;
+}
+#settings {
+  margin-block: 0;
+  min-height: 34px;
+  line-height: 18px;
+  padding-block: 5.5px 8.5px;
 }
 header strong {
   font-size: 20px;
   letter-spacing: -0.04em;
   line-height: 1;
-  padding-block-end: 2px;
+  padding-block-end: 5px;
 }
 header button,
 .toggle input,
@@ -283,14 +290,24 @@ dialog::backdrop {
   }
 }
 .brand,
-.meta,
+#room-heading,
 footer button {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.meta {
+#room-heading {
   gap: 6px;
+  margin-bottom: 6px;
+}
+#site {
+  display: block;
+}
+#site:empty {
+  display: none;
+}
+#protected svg {
+  display: block;
 }
 #protected {
   color: #13824a;
@@ -303,7 +320,7 @@ footer button {
 [role='tooltip'] {
   position: absolute;
   top: 22px;
-  left: -70px;
+  inset-inline-start: 0;
   background: var(--ink);
   color: var(--paper);
   border-radius: 7px;
@@ -653,10 +670,7 @@ footer svg {
 [dir='rtl'] header strong {
   letter-spacing: normal;
 }
-[dir='rtl'] #protected [role='tooltip'] {
-  left: auto;
-  right: -62px;
-}
+
 [dir='rtl'] #videos button {
   text-align: start;
 }
@@ -765,10 +779,10 @@ footer svg {
   height: 6px;
   border: solid var(--muted);
   border-width: 0 1.6px 1.6px 0;
-  transform: rotate(45deg);
+  transform: translateY(-2px) rotate(45deg);
 }
 .group[open] > summary::after {
-  transform: rotate(225deg);
+  transform: translateY(2px) rotate(225deg);
 }
 .group > div {
   background: var(--soft);

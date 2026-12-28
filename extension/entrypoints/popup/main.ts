@@ -290,8 +290,8 @@ function render(next: State) {
     field('name').value = next.name
   }
   if (!next.invite && state?.connected) field('roomName').value = ''
-  el('room-name').hidden = !next.roomName
-  el('room-name').textContent = next.roomName ?? ''
+  el('room-heading').hidden = !next.roomName && !next.passwordSet
+  el('room-name').textContent = next.roomName || t('Private room')
   const changedRoom = state?.invite !== next.invite
   if (changedRoom) {
     messages.clear()

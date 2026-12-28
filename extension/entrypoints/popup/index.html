@@ -56,22 +56,26 @@
     </main>
 
     <main id="room" hidden>
-      <small id="room-name" hidden></small>
+      <div id="room-heading" hidden>
+        <span id="protected" hidden tabindex="0" role="img" aria-label="Password protected">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.3"
+            stroke-linecap="round"
+          >
+            <rect x="4" y="10" width="16" height="11" rx="2.5" />
+            <path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2" /></svg
+          ><span role="tooltip">Password protected</span> </span
+        ><small id="room-name"></small>
+      </div>
       <div class="now">
         <div class="track">
-          <div class="meta">
-            <small id="site"></small>
-            <span id="protected" hidden tabindex="0" role="img" aria-label="Password protected">
-              <svg width="22" height="18" viewBox="0 0 26 20" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M0 2Q5 2 9 6L10 1L12 4H14L16 1L17 6Q21 2 26 2Q23 6 25 11Q20 10 19 15Q15 14 13 19Q11 14 7 15Q6 10 1 11Q3 6 0 2Z"
-                />
-                <path d="M11 9V8a2 2 0 0 1 4 0v1" fill="none" stroke="white" stroke-width="1.4" />
-                <rect x="10" y="9" width="6" height="4.5" fill="white" rx="1" /></svg
-              ><span role="tooltip">Password protected</span>
-            </span>
-          </div>
+          <small id="site"></small>
           <h1 id="title"></h1>
         </div>
         <button class="compact primary watch" id="focus">Watch</button>
