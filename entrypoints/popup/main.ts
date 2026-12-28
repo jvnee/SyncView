@@ -170,7 +170,52 @@ function render(next: State) {
   )) {
     action.disabled = !state.connected
   }
-  el('enqueue').hidden = !host
+  set('add', host ? 'Add' : 'Suggest')
+  set(
+    'ready',
+    (state.ready ? 'Ready ✓' : "I'm ready") +
+      ' · ' +
+      state.members.filter((m) => m.ready).length +
+      '/' +
+      state.members.length,
+  )
+  el('ready').setAttribute('aria-pressed', String(state.ready))
+  el('focus').hidden = el('tools').hidden = !state.following
+  field('muted').checked = state.muted
+  if (document.activeElement !== field('seconds') && !el('tools').hasAttribute('open'))
+    field('seconds').value = String(state.adjustment)
+  const canControl = host || !state.hostOnly
+  button('rewind').disabled = !canControl
+  list('marks', [state.marks, canControl], () =>
+    state.marks.map((index) => {
+      const row = tag('div', '', 'row')
+      const stamp = Math.floor(index / 60) + ':' + String(index % 60).padStart(2, '0')
+      row.append(tag('b', stamp))
+      if (canControl) row.append(control('Jump', () => send('jump', { index })))
+      row.append(control('Forget', () => send('forget', { index })))
+      return row
+    }),
+  )
+  list('suggestions', [state.members, state.queue, host, state.id], () =>
+    state.members.flatMap((member) => {
+      const item = member.suggestion
+      if (!item || state.queue.some((q) => q.url === item.url)) return []
+      const row = tag('div', '', 'row')
+      const label = tag('small', member.name + ' suggested ' + hostname(item.url))
+      label.title = item.url
+      row.append(label)
+      if (host)
+        row.append(
+          control('Review', () =>
+            confirmAction('Add ' + item.url + ' to the queue?', 'Add', () =>
+              send('enqueue', { url: item.url, title: hostname(item.url) }),
+            ),
+          ),
+        )
+      if (member.id === state.id) row.append(control('Withdraw', () => send('suggest', { url: '' })))
+      return [row]
+    }),
+  )
   set('leave', host ? 'End room' : 'Leave room')
   el('continue').hidden = !(
     host &&
@@ -196,7 +241,7 @@ function render(next: State) {
             ),
           ),
         )
-      row.append(tag('small', member.status, 'end'))
+      row.append(tag('small', (member.ready ? 'Ready · ' : '') + member.status, 'end'))
       return row
     }),
   )
@@ -232,6 +277,7 @@ function render(next: State) {
           const label = tag('div', item.title)
           label.append(tag('br'), tag('small', hostname(item.url)))
           row.append(label)
+          if (host && index > 0) row.append(control('First', () => send('first', { index })))
           if (host)
             row.append(
               control('Play', () => send('next', { index })),
@@ -319,7 +365,10 @@ el('enqueue').onsubmit = async (event) => {
   event.preventDefault()
   const url = field('url').value
   if (!url.startsWith('https://')) return notify('Use an HTTPS video link.')
-  if ((await send('enqueue', { url, title: hostname(url) })) && url === field('url').value)
+  if (
+    (await send(state.id === state.host ? 'enqueue' : 'suggest', { url, title: hostname(url) })) &&
+    url === field('url').value
+  )
     field('url').value = ''
 }
 for (const id of ['locked', 'hostOnly', 'wait']) {
@@ -335,6 +384,20 @@ for (const id of ['auto', 'overlay']) {
     send('prefs', { auto: field('auto').checked, overlay: field('overlay').checked })
 }
 
+for (const action of ['ready', 'focus', 'mark', 'rewind']) el(action).onclick = () => send(action)
+field('muted').onchange = () => send('mute')
+el('adjust').onsubmit = async (event) => {
+  event.preventDefault()
+  if (await send('adjust', { index: field('seconds').valueAsNumber }))
+    notify('Your playback offset is ' + state.adjustment + ' s.')
+}
+el('rename').onsubmit = async (event) => {
+  event.preventDefault()
+  if (await send('rename', { name: field('nickname').value })) {
+    field('nickname').value = ''
+    notify('You’re now ' + state.name + '.')
+  }
+}
 const system = matchMedia('(prefers-color-scheme: dark)')
 field('theme').value = localStorage.getItem('theme') || 'system'
 function theme() {

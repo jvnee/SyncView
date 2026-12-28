@@ -68,6 +68,31 @@
           Settings.
         </p>
         <button id="continue" hidden>Continue without them</button>
+        <div class="row">
+          <button class="plain" id="ready">I'm ready</button>
+          <button class="plain" id="focus">Go to video</button>
+        </div>
+        <details id="tools">
+          <summary>Playback tools</summary>
+          <div class="row">
+            <button id="rewind">Replay 10s</button><button id="mark">Save moment</button>
+          </div>
+          <small>Saved moments are private. Jumping moves the room.</small>
+          <div class="scroll" id="marks"></div>
+          <form class="row" id="adjust">
+            <label
+              >My offset (seconds)<input
+                type="number"
+                id="seconds"
+                min="-120"
+                max="120"
+                step="0.1"
+                required
+            /></label>
+            <button class="compact">Apply</button>
+          </form>
+          <small>Positive values move only your video ahead. Set 0 to reset.</small>
+        </details>
         <details id="picker" hidden>
           <summary>Choose a video</summary>
           <div id="videos"></div>
@@ -89,6 +114,7 @@
       </section>
       <section id="queue" hidden aria-label="Up next">
         <div id="items" class="scroll"></div>
+        <div id="suggestions"></div>
         <form class="row" id="enqueue" autocomplete="off">
           <input
             type="url"
@@ -99,7 +125,7 @@
             maxlength="2048"
             spellcheck="false"
           />
-          <button class="compact">Add</button>
+          <button id="add" class="compact">Add</button>
         </form>
       </section>
       <footer class="row">
@@ -123,6 +149,17 @@
       <div id="personal" hidden>
         <h2>In this room</h2>
         <p id="shortcut"></p>
+        <form id="rename" class="row">
+          <input
+            id="nickname"
+            aria-label="New nickname"
+            maxlength="24"
+            placeholder="New nickname"
+            required
+          />
+          <button class="compact">Rename</button>
+        </form>
+        <label class="toggle">Mute reactions<input id="muted" type="checkbox" /></label>
         <label class="toggle">Show playback overlay<input id="overlay" type="checkbox" /></label>
         <label class="toggle"
           >Follow new YouTube videos automatically<input id="auto" type="checkbox"

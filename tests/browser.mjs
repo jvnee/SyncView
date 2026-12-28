@@ -1,0 +1,264 @@
+// Run after pnpm local, with pnpm relay listening on 127.0.0.1:8787.
+import assert from 'node:assert/strict'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from 'playwright'
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:https'
+import { createHash, X509Certificate } from 'node:crypto'
+
+const url = 'https://video.example.com/'
+const build = process.env.TEST_WORKER ? '.output/chrome-mv3' : '.output/chrome-mv3-localdev'
+const manifest = JSON.parse(await readFile(join(build, 'manifest.json'), 'utf8'))
+assert.equal(new URL(manifest.homepage_url).origin, process.env.TEST_WORKER || 'http://127.0.0.1:8787')
+const extension = await mkdtemp(join(tmpdir(), 'syncview-test-'))
+const profiles = []
+let clip
+let server
+let testPin
+
+function testCertificate() {
+  if (process.platform === 'win32') {
+    const script = `
+      $rsa = [Security.Cryptography.RSA]::Create(2048)
+      $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=video.example.com',$rsa,'SHA256',[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+      $cert = $request.CreateSelfSigned([datetimeoffset]::Now.AddMinutes(-1),[datetimeoffset]::Now.AddHours(1))
+      [Convert]::ToBase64String($cert.RawData)
+      [Convert]::ToBase64String($cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx,'test'))
+    `
+    const [der, pfx] = execFileSync('pwsh', ['-NoProfile', '-Command', script], { encoding: 'utf8' })
+      .trim()
+      .split(/\s+/)
+    testPin = pin(Buffer.from(der, 'base64'))
+    return { pfx: Buffer.from(pfx, 'base64'), passphrase: 'test' }
+  }
+  const pem = execFileSync('openssl', [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-subj',
+    '/CN=video.example.com',
+    '-keyout',
+    '/dev/stdout',
+    '-out',
+    '/dev/stdout',
+  ])
+  testPin = pin(pem)
+  return { key: pem, cert: pem }
+}
+
+function pin(cert) {
+  const spki = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })
+  return createHash('sha256').update(spki).digest('base64')
+}
+
+async function until(label, check) {
+  const end = Date.now() + 12000
+  do {
+    const result = await check()
+    if (result) return result
+    await delay(40)
+  } while (Date.now() < end)
+  throw Error('Timed out waiting for ' + label)
+}
+
+async function profile() {
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    args: [
+      '--disable-extensions-except=' + extension,
+      '--load-extension=' + extension,
+      '--ignore-certificate-errors-spki-list=' + testPin,
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP video.example.com 127.0.0.1:' + server.address().port,
+    ],
+  })
+  profiles.push(context)
+  const worker =
+    context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10000 }))
+  const popup = await context.newPage()
+  await popup.goto(new URL('/popup.html', worker.url()).href)
+
+  async function send(action, data = {}) {
+    const state = await popup.evaluate((message) => chrome.runtime.sendMessage(message), {
+      type: 'ui',
+      action,
+      ...data,
+    })
+    if (state.error) throw Error(action + ' failed: ' + state.error)
+    return state
+  }
+  function waitFor(label, condition) {
+    return until(label, async () => {
+      const state = await send('state')
+      return condition(state) && state
+    })
+  }
+  return { context, send, waitFor, popup }
+}
+
+async function fixture(page) {
+  return page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 90
+    const ctx = canvas.getContext('2d')
+    const stream = canvas.captureStream(15)
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+    const chunks = []
+    recorder.ondataavailable = ({ data }) => chunks.push(data)
+    const stopped = new Promise((resolve) => {
+      recorder.onstop = resolve
+    })
+    recorder.start()
+    for (let i = 0; i < 80; i++) {
+      ctx.fillStyle = i % 2 ? '#133' : '#244'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    recorder.stop()
+    await stopped
+    stream.getTracks().forEach((track) => track.stop())
+    const reader = new FileReader()
+    const result = new Promise((resolve) => {
+      reader.onload = () => resolve(reader.result)
+    })
+    reader.readAsDataURL(new Blob(chunks, { type: 'video/webm' }))
+    return result
+  })
+}
+
+async function playback(page, event) {
+  return page.evaluate((type) => {
+    const video = document.querySelector('video')
+    const timestamp = Date.now()
+    if (type === 'play') void video.play()
+    if (type === 'pause') video.pause()
+    return { timestamp, time: video.currentTime, paused: video.paused }
+  }, event)
+}
+
+async function run() {
+  await cp(build, extension, { recursive: true })
+  // Pre-grant the fixture origin in a throwaway copy. The native prompt needs a separate manual check.
+  manifest.host_permissions = [url + '*']
+  await writeFile(join(extension, 'manifest.json'), JSON.stringify(manifest))
+
+  server = createServer(testCertificate(), (_, response) => {
+    response.setHeader('Content-Type', 'text/html')
+    response.end(`<title>Test clip</title><video controls muted preload="auto" src="${clip}"></video>
+        <script>
+          window.times = {}
+          for (const event of ['play', 'pause']) document.querySelector('video').addEventListener(event, () => {
+            window.times[event] = Date.now()
+          })
+        </script>`)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const host = await profile()
+  const video = await host.context.newPage()
+  clip = await fixture(video)
+  const guest = await profile()
+  await video.goto(url)
+  await video.bringToFront()
+  await video.waitForFunction(() => document.querySelector('video').readyState >= 3)
+  const password = 'browser-test'
+  await host.send('start', { name: 'Alex', password })
+  const { invite } = await host.waitFor('host player', (s) => s.connected && s.invite && s.videos.length)
+  await guest.send('join', { name: 'Lee', password, invite })
+  await guest.waitFor('invitation', (s) => s.connected && s.media?.url === url)
+  assert.ok(
+    guest.context.pages().every((page) => page.url() !== url),
+    'Must ask before opening a link',
+  )
+  await guest.send('follow', { url })
+  const second = await until('guest video', () =>
+    guest.context.pages().find((page) => page.url() === url),
+  )
+  await guest.waitFor('guest player', (s) => s.following && s.videos.length)
+  await second.waitForFunction(() => document.querySelector('video').readyState >= 3)
+  await host.waitFor(
+    'two players',
+    (s) => s.members.length === 2 && s.members.every((m) => m.status === 'In sync'),
+  )
+  const latency = {}
+  for (const event of ['play', 'pause']) {
+    const { timestamp } = await playback(video, event)
+    await second.waitForFunction((key) => window.times[key] >= 0, event, { timeout: 5000 })
+    latency[event] = (await second.evaluate((key) => window.times[key], event)) - timestamp
+    assert.equal((await playback(second)).paused, event === 'pause')
+    if (event === 'play') {
+      await delay(2000)
+      const [a, b] = await Promise.all([playback(video), playback(second)])
+      assert.ok(a.time > 1 && b.time > 1, 'Both videos should be advancing')
+      const drift = Math.abs(a.time - b.time - (a.timestamp - b.timestamp) / 1000)
+      console.log('Playback drift (s)', drift)
+      assert.ok(drift < 0.5)
+    }
+  }
+  const drift = Math.abs((await playback(video)).time - (await playback(second)).time)
+  console.log('Playback latency (ms)', latency, 'Paused drift (s)', drift)
+  assert.ok(drift < 0.5)
+  assert.ok(latency.play >= 0 && latency.play < 500)
+  assert.ok(latency.pause >= 0 && latency.pause < 500)
+  await video.evaluate(() => {
+    document.querySelector('video').currentTime = 4
+  })
+  await second.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 4) < 0.1)
+  await guest.send('resync')
+  await video.evaluate(() => {
+    document.querySelector('video').playbackRate = 1.25
+  })
+  await second.waitForFunction(() => document.querySelector('video').playbackRate === 1.25)
+  await host.send('enqueue', { url: url + 'episode2', title: 'Next episode' })
+  await guest.waitFor('queue', (s) => s.queue[0]?.title === 'Next episode')
+  if (process.env.SCREENSHOT_DIR) {
+    await host.popup.getByText('In sync', { exact: true }).nth(1).waitFor()
+    await host.popup.locator('body').screenshot({ path: join(process.env.SCREENSHOT_DIR, 'room.png') })
+    await guest.popup.locator('#settings').click()
+    await guest.popup.locator('#theme').selectOption('dark')
+    await guest.popup.locator('#settings').click()
+    await guest.popup.locator('body').screenshot({ path: join(process.env.SCREENSHOT_DIR, 'dark.png') })
+  }
+  await guest.send('chat', { text: 'Ready to watch?' })
+  await host.waitFor('chat', (s) => s.chat.some((message) => message.text === 'Ready to watch?'))
+  await guest.send('rename', { name: 'Sam' })
+  await guest.send('ready')
+  await guest.send('suggest', { url: url + 'episode3' })
+  await host.waitFor('ready and suggestion', (s) =>
+    s.members.some((m) => m.name === 'Sam' && m.ready && m.suggestion?.url === url + 'episode3'),
+  )
+  await host.send('enqueue', { url: url + 'episode3', title: 'Finale' })
+  await host.send('first', { index: 1 })
+  await guest.waitFor('reordered queue', (s) => s.queue[0]?.title === 'Finale')
+  await guest.send('adjust', { index: 1 })
+  await second.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 5) < 0.1)
+  assert.ok(Math.abs((await playback(video)).time - 4) < 0.1)
+  await guest.send('adjust', { index: 0 })
+  const saved = await host.send('mark')
+  assert.equal(saved.marks.length, 1)
+  await host.send('rewind')
+  await second.waitForFunction(() => document.querySelector('video').currentTime < 0.1)
+  await host.send('jump', { index: saved.marks[0] })
+  await second.waitForFunction(
+    (t) => Math.abs(document.querySelector('video').currentTime - t) < 0.1,
+    saved.marks[0],
+  )
+  assert.ok((await guest.send('mute')).muted)
+  await host.send('focus')
+  console.log('Passed room controls, queue, chat, timing offset and saved moments')
+  await host.send('end')
+}
+
+try {
+  await run()
+} finally {
+  server?.close()
+  await Promise.all(profiles.map((context) => context.close()))
+  await rm(extension, { recursive: true, force: true, maxRetries: 3 })
+}
+

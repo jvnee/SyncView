@@ -3,9 +3,14 @@ import { defineBackground } from 'wxt/utils/define-background'
 import { Connection, type Credentials, type Summary } from '../lib/connection'
 import { derive, media, parseInvite, random, type Kind } from '../lib/protocol'
 import type { State, Play, Media } from '../lib/types'
+import { expectedTime } from '../lib/sync'
 
 function initial(): State {
   return {
+    ready: false,
+    adjustment: 0,
+    muted: false,
+    marks: [],
     connected: false,
     connecting: false,
     error: '',
@@ -114,7 +119,14 @@ export default defineBackground(() => {
   }
   function apply(force = false) {
     if (anchor && state.following)
-      void player('apply', { play: { ...anchor, at: anchor.at - (link?.offset ?? 0) }, force })
+      void player('apply', {
+        play: {
+          ...anchor,
+          time: Math.max(0, anchor.time + state.adjustment),
+          at: anchor.at - (link?.offset ?? 0),
+        },
+        force,
+      })
     else if (isHost() && state.following) void player('sample')
   }
   function overlay(text = '') {
@@ -142,7 +154,14 @@ export default defineBackground(() => {
     if (!me) return
     me.name = state.name
     me.status = state.following ? status : 'Different video'
-    link?.publish('status', { name: me.name, status: me.status })
+    me.ready = state.ready
+    me.suggestion = state.suggestion
+    link?.publish('status', {
+      name: me.name,
+      status: me.status,
+      ready: me.ready,
+      suggestion: me.suggestion,
+    })
     checkWait()
   }
   function summary(room: Summary, id?: string) {
@@ -174,10 +193,28 @@ export default defineBackground(() => {
     detach()
     state.following = false
     state.media = next
+    clearPosition()
     anchor = undefined
     report()
     void save()
     if (auto) void follow().catch(fail)
+  }
+  function clearPosition() {
+    state.adjustment = 0
+    state.marks = []
+    state.ready = false
+    held = ignored = false
+  }
+  function position() {
+    if (!anchor) throw Error('Wait for playback to start.')
+    return expectedTime(anchor, Date.now() + (link?.offset ?? 0))
+  }
+  function jump(time: number) {
+    if (!anchor || !state.following || !state.connected) return
+    if (state.hostOnly && !isHost()) throw Error('Only the host can move the room.')
+    anchor = { ...anchor, time: Math.max(0, time), at: Date.now() + (link?.offset ?? 0) }
+    link?.publish('play', anchor)
+    apply(true)
   }
   function data(sender: string, kind: Kind, value: unknown, snapshot: boolean) {
     const member = state.members.find((m) => m.id === sender)
@@ -199,7 +236,7 @@ export default defineBackground(() => {
     } else if (kind === 'queue' && Array.isArray(value) && value.length <= 20) {
       state.queue = value.map((m) => media(m.url, m.title))
     } else if (kind === 'status' && member) {
-      const v = value as { name: string; status: string }
+      const v = value as { name: string; status: string; ready?: boolean; suggestion?: Media }
       if (
         typeof v.name !== 'string' ||
         v.name.length > 24 ||
@@ -209,10 +246,12 @@ export default defineBackground(() => {
         return
       member.name = v.name
       member.status = v.status
+      member.ready = v.ready === true
+      member.suggestion = v.suggestion ? media(v.suggestion.url, v.suggestion.title) : undefined
       checkWait()
     } else if (member && typeof value === 'string' && value.length <= 500) {
       if (kind === 'chat') chat(member.name, value)
-      if (kind === 'reaction' && reactions.includes(value)) {
+      if (kind === 'reaction' && !state.muted && reactions.includes(value)) {
         chat(member.name, value)
         overlay(value)
       }
@@ -345,6 +384,54 @@ export default defineBackground(() => {
     if (m.action === 'state') return
     state.error = ''
     switch (m.action) {
+      case 'focus':
+        if (tab !== undefined) {
+          const target = await browser.tabs.update(tab, { active: true })
+          if (target) await browser.windows.update(target.windowId, { focused: true })
+        }
+        return
+      case 'ready':
+        state.ready = !state.ready
+        report()
+        void save()
+        return
+      case 'mute':
+        state.muted = !state.muted
+        void save()
+        return
+      case 'rename':
+        if (m.name.trim()) state.name = m.name.trim().slice(0, 24)
+        report()
+        void save()
+        return
+      case 'adjust':
+        if (!Number.isFinite(m.index) || Math.abs(m.index) > 120) return
+        state.adjustment = Math.round(m.index * 10) / 10
+        apply(true)
+        void save()
+        return
+      case 'mark': {
+        const point = Math.floor(position())
+        state.marks = [point, ...state.marks.filter((t) => t !== point)].slice(0, 10)
+        void save()
+        return
+      }
+      case 'forget':
+        state.marks = state.marks.filter((t) => t !== m.index)
+        void save()
+        return
+      case 'jump':
+        if (state.marks.includes(m.index)) jump(m.index)
+        return
+      case 'rewind':
+        jump(position() - 10)
+        return
+      case 'suggest':
+        if (m.url && encodeURI(m.url).length > 1000) throw Error('Use a shorter video link.')
+        state.suggestion = m.url ? media(m.url, new URL(m.url).hostname) : undefined
+        report()
+        void save()
+        return
       case 'start':
       case 'join':
         if (!state.invite) await start(m, m.action === 'start')
@@ -403,11 +490,20 @@ export default defineBackground(() => {
         return
       case 'enqueue':
         if (state.queue.length >= 20) throw Error('The queue is full.')
-        const next = [...state.queue, media(m.url, m.title)]
+        const entry = media(m.url, m.title)
+        if (state.queue.some((item) => item.url === entry.url)) throw Error('Already in the queue.')
+        const next = [...state.queue, entry]
         if (new TextEncoder().encode(JSON.stringify(next)).length > 10500)
           throw Error('The queue is full.')
         state.queue = next
         break
+      case 'first': {
+        const item = state.queue[m.index]
+        if (!item) return
+        state.queue.splice(m.index, 1)
+        state.queue.unshift(item)
+        break
+      }
       case 'next':
       case 'remove':
         if (!state.queue[m.index]) return
@@ -440,7 +536,11 @@ export default defineBackground(() => {
       case 'play':
         if (!validPlay(m.play)) return
         if (state.hostOnly && !isHost()) return apply(true)
-        anchor = { ...m.play, at: m.play.at + (link?.offset ?? 0) }
+        anchor = {
+          ...m.play,
+          time: Math.max(0, m.play.time - state.adjustment),
+          at: m.play.at + (link?.offset ?? 0),
+        }
         link?.publish('play', anchor)
         break
       case 'status':
@@ -468,6 +568,8 @@ export default defineBackground(() => {
     if (next?.url === state.media?.url) return
     if (next && state.media && isHost() && safeFollowWithConsent(state.media, next)) {
       state.media = next
+      clearPosition()
+      report()
       anchor = undefined
       link?.publish('media', next)
       void save()

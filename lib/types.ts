@@ -1,7 +1,12 @@
 export type Media = { url: string; title: string }
 export type Play = { time: number; paused: boolean; rate: number; at: number }
-export type Member = { id: string; name: string; status: string }
+export type Member = { id: string; name: string; status: string; ready?: boolean; suggestion?: Media }
 export interface State {
+  ready: boolean
+  suggestion?: Media
+  adjustment: number
+  muted: boolean
+  marks: number[]
   connected: boolean
   connecting: boolean
   error: string
@@ -16,7 +21,7 @@ export interface State {
   wait: boolean
   overlay: boolean
   auto: boolean
-  chat: {name: string; text: string}[]
+  chat: { name: string; text: string }[]
   queue: Media[]
   videos: string[]
   index: number
